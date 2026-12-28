@@ -13,6 +13,8 @@ import { getDefaultPropsFromGlobalConfig } from '../_utils';
 import BaseComponent from '../_base/baseComponent';
 import RadioInner from './radioInner';
 import Context, { RadioContextValue, RadioMode } from './context';
+import { AgentComponent } from '@ui-connect/core';
+import { assertAgentEnabled, extractAgentText } from '../_utils/agent';
 
 export type RadioDisplayMode = 'vertical' | '';
 export type RadioType =
@@ -106,6 +108,7 @@ class Radio extends BaseComponent<RadioProps, RadioState> {
     static elementType: string;
 
     radioEntity: RadioInner;
+    wrapperRef = React.createRef<HTMLLabelElement>();
     context!: RadioContextValue;
     foundation: RadioFoundation;
     addonId: string;
@@ -310,6 +313,7 @@ class Radio extends BaseComponent<RadioProps, RadioState> {
 
         return (
             <label
+                ref={this.wrapperRef}
                 style={style}
                 className={wrapper}
                 onMouseEnter={this.handleMouseEnter}
@@ -334,9 +338,34 @@ class Radio extends BaseComponent<RadioProps, RadioState> {
                     onInputBlur={this.handleBlur}
                 />
                 {renderContent()}
+                <AgentComponent enabled={!this.isInGroup()} getAdapter={this.getAgentAdapter} />
             </label>
         );
     }
+
+    getAgentAdapter = () => {
+        const disabled = () => Boolean(this.props.disabled || this.context?.radioGroup?.disabled);
+        return {
+            type: 'radio',
+            getElement: () => this.wrapperRef.current,
+            getMeta: () => ({
+                label: this.props['aria-label'] || extractAgentText(this.props.children),
+                disabled: disabled(),
+            }),
+            getState: () => ({ checked: Boolean(this.state.checked) }),
+            actions: {
+                select: {
+                    description: 'Select this radio button',
+                    execute: () => {
+                        assertAgentEnabled(disabled(), 'Radio');
+                        if (!this.state.checked) {
+                            this.wrapperRef.current?.click();
+                        }
+                    },
+                },
+            },
+        };
+    };
 }
 Radio.elementType = 'Radio';
 

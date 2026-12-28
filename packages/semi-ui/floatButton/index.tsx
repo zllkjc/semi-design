@@ -6,6 +6,8 @@ import BaseComponent from '../_base/baseComponent';
 import Badge from '../badge';
 import cls from 'classnames';
 import { FloatButtonProps } from './interface';
+import { AgentComponent } from '@ui-connect/core';
+import { assertAgentEnabled } from '../_utils/agent';
 
 const prefixCls = cssClasses.PREFIX;
 
@@ -19,6 +21,8 @@ export default class FloatButton extends BaseComponent<FloatButtonProps, FloatBu
         colorful: false,
         size: 'default',
     };
+
+    rootRef = React.createRef<HTMLDivElement>();
 
     constructor(props: FloatButtonProps) {
         super(props);
@@ -62,6 +66,7 @@ export default class FloatButton extends BaseComponent<FloatButtonProps, FloatBu
         return (
             // eslint-disable-next-line jsx-a11y/click-events-have-key-events
             <div
+                ref={this.rootRef}
                 style={style} 
                 className={cls(prefixCls, className, {
                     [`${prefixCls}-${size}`]: size,
@@ -70,7 +75,26 @@ export default class FloatButton extends BaseComponent<FloatButtonProps, FloatBu
                 onClick={this.handleClick}
             >
                 {badge ? <Badge {...badge}>{body}</Badge> : body}
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
     }
+
+    getAgentAdapter = () => ({
+        type: 'float-button',
+        getElement: () => this.rootRef.current,
+        getMeta: () => ({
+            label: (this.props as any)['aria-label'] || (typeof this.props.href === 'string' ? this.props.href : undefined),
+            disabled: Boolean(this.props.disabled),
+        }),
+        actions: {
+            click: {
+                description: 'Click floating button',
+                execute: () => {
+                    assertAgentEnabled(this.props.disabled, 'FloatButton');
+                    this.rootRef.current?.click();
+                },
+            },
+        },
+    });
 }

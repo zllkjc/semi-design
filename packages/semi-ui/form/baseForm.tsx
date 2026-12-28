@@ -10,6 +10,8 @@ import { FormStateContext, FormApiContext, FormUpdaterContext } from './context'
 import { isEmptyChildren } from '../_base/reactUtils';
 import Row from '../grid/row';
 import { cloneDeep, getDefaultPropsFromGlobalConfig } from '../_utils/index';
+import { AgentComponent } from '@ui-connect/core';
+import { assertAgentEnabled, createSyntheticAgentEvent } from '../_utils/agent';
 import Slot from './slot';
 import Section from './section';
 import Label from './label';
@@ -134,6 +136,7 @@ class Form<Values extends Record<string, any> = any> extends BaseComponent<BaseF
     static useForm = useForm;
 
     formApi: FormApi<Values>;
+    formRef = React.createRef<HTMLFormElement>();
 
     constructor(props: BaseFormProps<Values>) {
         super(props);
@@ -335,6 +338,7 @@ class Form<Values extends Record<string, any> = any> extends BaseComponent<BaseF
 
         const formContent = (
             <form
+                ref={this.formRef}
                 style={style}
                 {...rest}
                 onReset={this.reset}
@@ -344,6 +348,7 @@ class Form<Values extends Record<string, any> = any> extends BaseComponent<BaseF
                 x-form-id={id ? id : formId}
             >
                 {this.content}
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </form>
         );
         const withRowForm = <Row>{formContent}</Row>;
@@ -357,6 +362,49 @@ class Form<Values extends Record<string, any> = any> extends BaseComponent<BaseF
             </FormUpdaterContext.Provider>
         );
     }
+
+    getAgentAdapter = () => ({
+        type: 'form',
+        getElement: () => this.formRef.current,
+        getMeta: () => ({ label: this.props['aria-label'] || this.props.id || undefined, disabled: Boolean(this.props.disabled) }),
+        getState: () => {
+            const liveState = this.foundation.getFormState(false);
+            const errorCount = Object.values(liveState?.errors || {}).filter(v => v !== undefined && v !== null && v !== '').length;
+            return { fieldCount: Object.keys(liveState?.values || {}).length, errorCount };
+        },
+        actions: {
+            submit: {
+                description: 'Submit the form',
+                execute: async () => {
+                    assertAgentEnabled(this.props.disabled, 'Form');
+                    const formEl = this.formRef.current;
+                    if (formEl && !this.props.noValidate) {
+                        const valid = typeof formEl.reportValidity === 'function' ? formEl.reportValidity() : formEl.checkValidity?.() ?? true;
+                        if (!valid) {
+                            throw new Error('Form native constraint validation failed.');
+                        }
+                    }
+                    const evt = createSyntheticAgentEvent(formEl) as React.FormEvent<HTMLFormElement>;
+                    let values: Values;
+                    try {
+                        values = await this.foundation.validate();
+                    } catch (errors) {
+                        this.props.onSubmitFail(cloneDeep(errors) as Record<keyof Values, ReactFieldError>, this.foundation.getFormState(true).values, evt);
+                        const n = errors && typeof errors === 'object' ? Object.keys(errors).length : 0;
+                        throw new Error(n > 0 ? `Form validation failed (${n} field${n > 1 ? 's' : ''} invalid).` : 'Form validation failed.');
+                    }
+                    await this.props.onSubmit(cloneDeep(values), evt);
+                },
+            },
+            reset: {
+                description: 'Reset form fields',
+                execute: () => {
+                    assertAgentEnabled(this.props.disabled, 'Form');
+                    this.formApi.reset();
+                },
+            },
+        },
+    });
 }
 
 export default Form;

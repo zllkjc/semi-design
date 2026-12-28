@@ -15,6 +15,8 @@ import { noop } from '@douyinfe/semi-foundation/utils/function';
 import { isEqual } from 'lodash';
 import CollapseContext from './collapse-context';
 import { getDefaultPropsFromGlobalConfig } from '../_utils';
+import { AgentComponent } from '@ui-connect/core';
+import { assertAgentEnabled, createSyntheticAgentEvent, extractAgentText, resolveAgentOption } from '../_utils/agent';
 
 export type { CollapsePanelProps } from './item';
 
@@ -96,6 +98,8 @@ class Collapse extends BaseComponent<CollapseReactProps, CollapseState> {
         this.foundation.destroy();
     }
 
+    wrapperRef = React.createRef<HTMLDivElement>();
+
     onChange = (activeKey: string, e: React.MouseEvent) => {
         this.foundation.handleChange(activeKey, e);
     };
@@ -119,7 +123,7 @@ class Collapse extends BaseComponent<CollapseReactProps, CollapseState> {
         const clsPrefix = cls(cssClasses.PREFIX, className);
         const { activeSet } = this.state;
         return (
-            <div className={clsPrefix} style={style} {...this.getDataAttr(this.props)}>
+            <div ref={this.wrapperRef} className={clsPrefix} style={style} {...this.getDataAttr(this.props)}>
                 <CollapseContext.Provider
                     value={{
                         activeSet,
@@ -135,9 +139,51 @@ class Collapse extends BaseComponent<CollapseReactProps, CollapseState> {
                 >
                     {children}
                 </CollapseContext.Provider>
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
     }
+
+    getAgentAdapter = () => {
+        const getItems = () => {
+            const items: Array<{ key: string; label: string; expanded: boolean; disabled?: boolean }> = [];
+            React.Children.forEach(this.props.children, child => {
+                if (React.isValidElement(child)) {
+                    const p = child.props as { itemKey?: string; header?: React.ReactNode; disabled?: boolean };
+                    if (p.itemKey !== undefined) {
+                        items.push({
+                            key: p.itemKey,
+                            label: extractAgentText(p.header) ?? String(p.itemKey),
+                            expanded: this.state.activeSet.has(p.itemKey),
+                            ...(p.disabled ? { disabled: true } : {}),
+                        });
+                    }
+                }
+            });
+            return items;
+        };
+        return {
+            type: 'collapse',
+            getElement: () => this.wrapperRef.current,
+            getState: () => ({ activeKeys: Array.from(this.state.activeSet) }),
+            getItems,
+            actions: {
+                toggle: {
+                    description: 'Expand or collapse a panel by key or header label',
+                    inputSchema: { type: 'object' as const, properties: { key: { type: 'string' as const } }, required: ['key'] },
+                    execute: (input: Record<string, unknown>) => {
+                        const key = String(input.key ?? '');
+                        const matched = resolveAgentOption(getItems(), key, i => i.key, i => i.label, 'Collapse panel');
+                        if (!matched) {
+                            throw new Error(`Collapse panel "${key}" not found.`);
+                        }
+                        assertAgentEnabled(matched.disabled, `Collapse panel "${key}"`);
+                        this.foundation.handleChange(matched.key, createSyntheticAgentEvent(this.wrapperRef.current));
+                    },
+                },
+            },
+        };
+    };
 }
 
 export default Collapse;

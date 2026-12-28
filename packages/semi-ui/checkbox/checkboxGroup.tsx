@@ -7,6 +7,8 @@ import BaseComponent from '../_base/baseComponent';
 import { Context } from './context';
 import { isEqual } from 'lodash';
 import Checkbox, { CheckboxEvent } from './checkbox';
+import { AgentComponent } from '@ui-connect/core';
+import { assertAgentEnabled, collectAgentGroupItems, resolveAgentOption } from '../_utils/agent';
 
 export type CheckboxDirection = 'horizontal' | 'vertical';
 export type CheckboxType = 'default' | 'card' | 'pureCard';
@@ -81,6 +83,7 @@ class CheckboxGroup extends BaseComponent<CheckboxGroupProps, CheckboxGroupState
     }
 
     foundation: CheckboxGroupFoundation;
+    wrapperRef = React.createRef<HTMLDivElement>();
     constructor(props: CheckboxGroupProps) {
         super(props);
         this.state = {
@@ -170,39 +173,80 @@ class CheckboxGroup extends BaseComponent<CheckboxGroupProps, CheckboxGroupState
         }
 
         return (
-            <div
-                id={id}
+            <>
+                <div
+                    ref={this.wrapperRef}
+                    id={id}
                 // Keep option-text clicks inside the group before Checkbox focuses its input.
-                tabIndex={this.props.disabled ? undefined : -1}
-                onBlur={this.handleBlur}
-                role="list"
-                aria-label={this.props['aria-label']}
-                className={prefixClsDisplay} 
-                style={style}
-                aria-labelledby={this.props['aria-labelledby']}
-                aria-describedby={this.props['aria-describedby']}
-                {...this.getDataAttr(this.props)}
+                    tabIndex={this.props.disabled ? undefined : -1}
+                    onBlur={this.handleBlur}
+                    role="list"
+                    aria-label={this.props['aria-label']}
+                    className={prefixClsDisplay} 
+                    style={style}
+                    aria-labelledby={this.props['aria-labelledby']}
+                    aria-describedby={this.props['aria-describedby']}
+                    {...this.getDataAttr(this.props)}
                 // aria-errormessage={this.props['aria-errormessage']}
                 // aria-invalid={this.props['aria-invalid']}
                 // aria-required={this.props['aria-required']}
             >
-                <Context.Provider
-                    value={{
-                        checkboxGroup: {
-                            onChange: this.onChange,
-                            value: realValue,
-                            disabled: this.props.disabled,
-                            name: this.foundation.getFormatName(),
-                            isCardType,
-                            isPureCardType,
-                        },
-                    }}
+                    <Context.Provider
+                        value={{
+                            checkboxGroup: {
+                                onChange: this.onChange,
+                                value: realValue,
+                                disabled: this.props.disabled,
+                                name: this.foundation.getFormatName(),
+                                isCardType,
+                                isPureCardType,
+                            },
+                        }}
                 >
-                    {inner}
-                </Context.Provider>
-            </div>
+                        {inner}
+                    </Context.Provider>
+                </div>
+                <AgentComponent getAdapter={this.getAgentAdapter} />
+            </>
         );
     }
+
+    getAgentAdapter = () => {
+        const getItems = () => collectAgentGroupItems(this.props.options, this.props.children);
+        return {
+            type: 'checkbox-group',
+            getElement: () => this.wrapperRef.current,
+            getMeta: () => ({
+                label: this.props['aria-label'],
+                disabled: Boolean(this.props.disabled),
+            }),
+            getState: () => ({
+                value: Array.isArray(this.state.value) ? [...this.state.value] : [],
+            }),
+            getItems,
+            actions: {
+                toggle: {
+                    description: 'Toggle a single checkbox option by value or label',
+                    inputSchema: {
+                        type: 'object' as const,
+                        properties: { value: { type: ['string', 'number', 'boolean'] as const } },
+                        required: ['value'],
+                    },
+                    execute: (input: Record<string, unknown>) => {
+                        assertAgentEnabled(this.props.disabled, 'CheckboxGroup');
+                        const matched = resolveAgentOption(getItems(), input.value, i => i.value, i => i.label, 'Checkbox option');
+                        if (!matched) {
+                            throw new Error(`Checkbox option "${String(input.value)}" not found.`);
+                        }
+                        assertAgentEnabled(matched.disabled, `Checkbox option "${matched.label}"`);
+                        const current = Array.isArray(this.state.value) ? this.state.value : [];
+                        const nextChecked = !current.includes(matched.value);
+                        this.foundation.handleChange({ target: { value: matched.value, checked: nextChecked } } as any);
+                    },
+                },
+            },
+        };
+    };
 }
 
 export default CheckboxGroup;

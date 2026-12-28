@@ -11,6 +11,7 @@ import type { PanelType } from '@douyinfe/semi-foundation/timePicker/constants';
 import Popover, { PopoverProps } from '../popover';
 import { numbers as popoverNumbers } from '@douyinfe/semi-foundation/popover/constants';
 import TimePickerFoundation, { TimePickerAdapter } from '@douyinfe/semi-foundation/timePicker/foundation';
+import { isTimeFormatLike } from '@douyinfe/semi-foundation/timePicker/utils';
 import isNullOrUndefined from '@douyinfe/semi-foundation/utils/isNullOrUndefined';
 import Combobox from './Combobox';
 import TimeInput from './TimeInput';
@@ -20,6 +21,8 @@ import { TimeShape } from './TimeShape';
 
 import '@douyinfe/semi-foundation/timePicker/timePicker.scss';
 import Trigger from '../trigger';
+import { AgentComponent } from '@ui-connect/core';
+import { assertAgentEnabled, extractAgentText } from '../_utils/agent';
 
 import { InputSize } from '../input';
 import { Position } from '../tooltip';
@@ -612,12 +615,86 @@ export default class TimePicker extends BaseComponent<TimePickerProps, TimePicke
                             componentProps={{ ...this.props }}
                         />
                     ) : (
-                        <span className={headerPrefix}>
+                        <span className={headerPrefix} data-agent-ignore="true">
                             <TimeInput {...inputProps} />
                         </span>
                     )}
                 </Popover>
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
     }
+
+    getAgentAdapter = () => {
+        const format = this.foundation.getDefaultFormatIfNeed();
+        const { disabled, insetLabel, placeholder, type } = this.props;
+        return {
+            type: 'time-picker',
+            getElement: () => ({ root: this.timePickerRef.current, overlay: this.savePanelRef.current }),
+            getMeta: () => ({
+                label: this.props['aria-label'] || extractAgentText(insetLabel) ||
+                    (!this.props['aria-labelledby'] ? extractAgentText(placeholder) : undefined),
+                disabled: Boolean(disabled),
+            }),
+            getState: () => ({
+                value: this.state.inputValue || '',
+                open: Boolean(this.state.open),
+                format,
+                ...(type === strings.TYPE_TIME_RANGE_PICKER ? { range: true } : {}),
+            }),
+            actions: {
+                setValue: {
+                    description: `Set time string matching format "${format}"`,
+                    inputSchema: { type: 'object' as const, properties: { value: { type: 'string' as const } }, required: ['value'] },
+                    execute: (input: Record<string, unknown>) => {
+                        assertAgentEnabled(this.props.disabled, 'TimePicker');
+                        const raw = String(input.value ?? '');
+                        if (raw !== '') {
+                            const parts = raw.split(this.props.rangeSeparator ?? strings.DEFAULT_RANGE_SEPARATOR);
+                            const token = this.foundation.getValidFormat();
+                            const count = this.props.type === strings.TYPE_TIME_RANGE_PICKER ? 2 : 1;
+                            if (parts.length !== count || parts.some(p => !isTimeFormatLike(p, token))) {
+                                throw new Error(`Invalid time "${raw}" (expected format "${token}").`);
+                            }
+                            const dates = this.foundation.parseInput(raw);
+                            if (!Array.isArray(dates) || dates.length !== count || dates.some(d => !(d instanceof Date) || Number.isNaN(d.getTime()))) {
+                                throw new Error(`Invalid time "${raw}" (expected format "${token}").`);
+                            }
+                            if (this.foundation.validateDates(dates)) {
+                                throw new Error(`Time "${raw}" is disabled or invalid.`);
+                            }
+                        }
+                        this.handleInput(raw);
+                        if (this.state.open) {
+                            this.foundation.handlePanelClose(true, undefined);
+                        }
+                    },
+                },
+                clear: {
+                    description: 'Clear selected time',
+                    execute: () => {
+                        assertAgentEnabled(this.props.disabled, 'TimePicker');
+                        this.handleInput('');
+                    },
+                },
+                open: {
+                    description: 'Open the time picker panel',
+                    execute: () => {
+                        assertAgentEnabled(this.props.disabled, 'TimePicker');
+                        if (!this.state.open) {
+                            this.openPanel();
+                        }
+                    },
+                },
+                close: {
+                    description: 'Close the time picker panel',
+                    execute: () => {
+                        if (this.state.open) {
+                            this.foundation.handlePanelClose(true, undefined);
+                        }
+                    },
+                },
+            },
+        };
+    };
 }

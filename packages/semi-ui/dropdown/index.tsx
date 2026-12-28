@@ -17,6 +17,8 @@ import DropdownContext, { DropdownContextType } from './context';
 import '@douyinfe/semi-foundation/dropdown/dropdown.scss';
 import { noop, get } from 'lodash';
 import { getDefaultPropsFromGlobalConfig } from "../_utils";
+import { AgentComponent } from '@ui-connect/core';
+import { extractAgentText } from '../_utils/agent';
 
 const positionSet = strings.POSITION_SET;
 const triggerSet = strings.TRIGGER_SET;
@@ -116,6 +118,7 @@ class Dropdown extends BaseComponent<DropdownProps, DropdownState> {
     });
 
     tooltipRef: React.RefObject<Tooltip>
+    popRef = React.createRef<HTMLDivElement>();
 
     constructor(props: DropdownProps) {
         super(props);
@@ -154,8 +157,9 @@ class Dropdown extends BaseComponent<DropdownProps, DropdownState> {
         }
         return (
             <DropdownContext.Provider value={contextValue}>
-                <div className={className} style={style}>
+                <div ref={this.popRef} className={className} style={style}>
                     <div className={`${prefixCls}-content`} x-semi-prop="render">{content}</div>
+                    <AgentComponent enabled={Boolean(this.state.popVisible)} getAdapter={this.getAgentAdapter} />
                 </div>
             </DropdownContext.Provider>
         );
@@ -254,5 +258,33 @@ class Dropdown extends BaseComponent<DropdownProps, DropdownState> {
             </Tooltip>
         );
     }
+
+    getAgentAdapter = () => {
+        const trigger = this.props.children;
+        return {
+            type: 'dropdown',
+            getElement: () => ({
+                root: this.tooltipRef.current?.adapter?.getTriggerDOM?.() ?? null,
+                overlay: this.popRef.current ?? this.tooltipRef.current?.containerEl?.current ?? null,
+            }),
+            getMeta: () => ({
+                label: React.isValidElement(trigger)
+                    ? (trigger.props as Record<string, any>)['aria-label'] || extractAgentText((trigger.props as any).children)
+                    : extractAgentText(trigger),
+                disabled: React.isValidElement(trigger) ? Boolean((trigger.props as Record<string, any>).disabled) : false,
+            }),
+            getState: () => ({ open: Boolean(this.state.popVisible) }),
+            actions: {
+                close: {
+                    description: 'Close the dropdown menu',
+                    execute: () => {
+                        if (this.state.popVisible) {
+                            this.tooltipRef.current?.foundation?.hide?.();
+                        }
+                    },
+                },
+            },
+        };
+    };
 }
 export default Dropdown;

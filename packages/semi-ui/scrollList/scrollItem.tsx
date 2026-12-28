@@ -9,6 +9,8 @@ import ItemFoundation, { Item, ScrollItemAdapter } from '@douyinfe/semi-foundati
 import animatedScrollTo from '@douyinfe/semi-foundation/scrollList/scrollTo';
 import isElement from '@douyinfe/semi-foundation/utils/isElement';
 import { Motion } from '../_base/base';
+import { AgentComponent } from '@ui-connect/core';
+import { assertAgentEnabled, resolveAgentOption, toAgentSerializable } from '../_utils/agent';
 
 const msPerFrame = 1000 / 60;
 const blankReg = /^\s*$/;
@@ -479,6 +481,7 @@ export default class ScrollItem<T extends Item> extends BaseComponent<ScrollItem
                 >
                     {inner}
                 </ul>
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
     };
@@ -533,9 +536,43 @@ export default class ScrollItem<T extends Item> extends BaseComponent<ScrollItem
                         {appendList}
                     </ul>
                 </div>
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
     };
+
+    getAgentAdapter = () => ({
+        type: 'scroll-list',
+        getElement: () => this.wrapper,
+        getMeta: () => ({ label: this.props['aria-label'] || (this.props.type != null ? String(this.props.type) : undefined) }),
+        getState: () => {
+            const list = this.props.list || [];
+            const selectedIndex = this.props.selectedIndex ?? 0;
+            return { selectedIndex, selectedValue: list[selectedIndex] ? toAgentSerializable(list[selectedIndex].value) : null, count: list.length };
+        },
+        getItems: () =>
+            (this.props.list || []).map((item, index) => ({
+                index, value: toAgentSerializable(item.value), text: item.text ?? String(item.value ?? ''),
+                disabled: Boolean(item.disabled), selected: index === this.props.selectedIndex,
+            })),
+        actions: {
+            select: {
+                description: 'Select an item by index, value, or text',
+                inputSchema: { type: 'object' as const, properties: { index: { type: 'integer' as const }, value: { type: ['string', 'number'] as const }, text: { type: 'string' as const } } },
+                execute: (params?: Record<string, any>) => {
+                    const list = this.props.list || [];
+                    const item = typeof params?.index === 'number'
+                        ? list[params.index]
+                        : resolveAgentOption(list, params?.value ?? params?.text, i => i.value, i => (i.text != null ? String(i.text) : undefined), 'ScrollList item');
+                    if (!item) {
+                        throw new Error(`ScrollList item not found: ${JSON.stringify(params)}`);
+                    }
+                    assertAgentEnabled(item.disabled, 'ScrollList item');
+                    this.props.onSelect?.(item);
+                },
+            },
+        },
+    });
 
     render() {
         return this.isWheelMode() ? this.renderInfiniteList() : this.renderNormalList();

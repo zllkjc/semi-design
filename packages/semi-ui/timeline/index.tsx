@@ -6,6 +6,8 @@ import { cssClasses, strings } from '@douyinfe/semi-foundation/timeline/constant
 import getDataAttr from '@douyinfe/semi-foundation/utils/getDataAttr';
 import ConfigContext from '../configProvider/context';
 import Item, { TimelineItemProps } from './item';
+import { AgentComponent } from '@ui-connect/core';
+import { extractAgentText } from '../_utils/agent';
 
 export type { TimelineItemProps } from './item';
 
@@ -35,6 +37,8 @@ class Timeline extends PureComponent<TimelineProps> {
     static defaultProps = {
         mode: 'left',
     };
+
+    rootRef = React.createRef<HTMLUListElement>();
 
     getPosCls = (ele: React.ReactElement, idx: number) => {
         const { mode } = this.props;
@@ -89,11 +93,29 @@ class Timeline extends PureComponent<TimelineProps> {
         const items = childrenList || this.addClassName(children);
 
         return (
-            <ul aria-label={this.props['aria-label']} style={style} className={classString} {...getDataAttr(rest)}>
+            <ul ref={this.rootRef} aria-label={this.props['aria-label']} style={style} className={classString} {...getDataAttr(rest)}>
                 {items}
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </ul>
         );
     }
+
+    getAgentAdapter = () => {
+        const hasData = Array.isArray(this.props.dataSource) && this.props.dataSource.length > 0;
+        return {
+            type: 'timeline',
+            getElement: () => this.rootRef.current,
+            getMeta: () => ({ label: this.props['aria-label'] || undefined }),
+            getState: () => ({ mode: this.props.mode, count: hasData ? this.props.dataSource.length : React.Children.count(this.props.children) }),
+            getItems: () =>
+                hasData
+                    ? this.props.dataSource.map((item, index) => ({ index, time: extractAgentText(item.time), content: extractAgentText(item.content), type: item.type }))
+                    : React.Children.toArray(this.props.children).map((child: any, index) => {
+                        const p = React.isValidElement(child) ? (child.props as any) : {};
+                        return { index, time: extractAgentText(p.time), content: extractAgentText(p.children ?? child), type: p.type };
+                    }),
+        };
+    };
 }
 
 export default Timeline;

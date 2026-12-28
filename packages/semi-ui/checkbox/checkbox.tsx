@@ -11,6 +11,8 @@ import { getDefaultPropsFromGlobalConfig } from '../_utils';
 import { isUndefined, isBoolean, noop } from 'lodash';
 import { getUuidShort } from '@douyinfe/semi-foundation/utils/uuid';
 import { CheckboxType } from './checkboxGroup';
+import { AgentComponent } from '@ui-connect/core';
+import { assertAgentEnabled, extractAgentText } from '../_utils/agent';
 
 
 export interface CheckboxEvent extends BasicCheckboxEvent {
@@ -39,7 +41,8 @@ export interface CheckboxProps extends BaseCheckboxProps {
     tabIndex?: number; // a11y: wrapper tabIndex
     addonId?: string;
     extraId?: string;
-    type?: CheckboxType
+    type?: CheckboxType;
+    'data-agent-ignore'?: string
 }
 interface CheckboxState {
     checked: boolean;
@@ -151,6 +154,7 @@ class Checkbox extends BaseComponent<CheckboxProps, CheckboxState> {
     }
 
     foundation: CheckboxFoundation;
+    wrapperRef = React.createRef<HTMLSpanElement>();
     constructor(props: CheckboxProps) {
         super(props);
 
@@ -301,6 +305,7 @@ class Checkbox extends BaseComponent<CheckboxProps, CheckboxState> {
         return (
             // label is better than span, however span is here which is to solve gitlab issue #364
             <span
+                ref={this.wrapperRef}
                 role={role}
                 tabIndex={props.disabled ? undefined : tabIndex}
                 style={style}
@@ -327,9 +332,35 @@ class Checkbox extends BaseComponent<CheckboxProps, CheckboxState> {
                     onInputBlur={this.handleBlur}
                 />
                 {renderContent()}
+                <AgentComponent enabled={!inGroup} getAdapter={this.getAgentAdapter} />
             </span>
         );
     }
+
+    getAgentAdapter = () => {
+        const disabled = () => Boolean(this.props.disabled || this.context?.checkboxGroup?.disabled);
+        return {
+            type: 'checkbox',
+            getElement: () => this.wrapperRef.current,
+            getMeta: () => ({
+                label: this.props['aria-label'] || extractAgentText(this.props.children),
+                disabled: disabled(),
+            }),
+            getState: () => ({
+                checked: Boolean(this.state.checked),
+                ...(this.props.indeterminate ? { indeterminate: true } : {}),
+            }),
+            actions: {
+                toggle: {
+                    description: 'Toggle this checkbox',
+                    execute: () => {
+                        assertAgentEnabled(disabled(), 'Checkbox');
+                        this.wrapperRef.current?.click();
+                    },
+                },
+            },
+        };
+    };
 }
 Checkbox.elementType = 'Checkbox';
 

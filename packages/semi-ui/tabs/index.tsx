@@ -15,6 +15,8 @@ import TabItem from './TabItem';
 import TabsContext from './tabs-context';
 import { PlainTab, TabBarProps, TabsProps } from './interface';
 import { getDefaultPropsFromGlobalConfig } from "../_utils";
+import { AgentComponent } from '@ui-connect/core';
+import { assertAgentEnabled, createSyntheticAgentEvent, extractAgentText, resolveAgentOption } from '../_utils/agent';
 
 const panePickKeys = ['className', 'style', 'disabled', 'itemKey', 'tab', 'icon', 'closable'];
 
@@ -192,6 +194,8 @@ class Tabs extends BaseComponent<TabsProps, TabsState> {
         }
     }
 
+    wrapperRef = React.createRef<HTMLDivElement>();
+
     getPanes = (): PlainTab[] => {
         const { tabList, children } = this.props;
         if (Array.isArray(tabList) && tabList.length) {
@@ -293,7 +297,7 @@ class Tabs extends BaseComponent<TabsProps, TabsState> {
         const content = keepDOM ? children : this.getActiveItem();
 
         return (
-            <div className={tabWrapperCls} style={style} {...this.getDataAttr(restProps)}>
+            <div ref={this.wrapperRef} className={tabWrapperCls} style={style} {...this.getDataAttr(restProps)}>
                 <TabsContext.Provider
                     value={{
                         tabsId,
@@ -319,9 +323,37 @@ class Tabs extends BaseComponent<TabsProps, TabsState> {
                         {content}
                     </div>
                 </TabsContext.Provider>
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
     }
+
+    getAgentAdapter = () => ({
+        type: 'tabs',
+        getElement: () => this.wrapperRef.current,
+        getState: () => ({ activeKey: this.state.activeKey }),
+        getItems: () =>
+            (this.state.panes || []).map(pane => ({
+                key: pane.itemKey,
+                label: extractAgentText(pane.tab) ?? String(pane.itemKey ?? ''),
+                ...(pane.disabled ? { disabled: true } : {}),
+            })),
+        actions: {
+            select: {
+                description: 'Switch to a tab by its key or label',
+                inputSchema: { type: 'object' as const, properties: { key: { type: 'string' as const } }, required: ['key'] },
+                execute: (input: Record<string, unknown>) => {
+                    const key = String(input.key ?? '');
+                    const matched = resolveAgentOption(this.state.panes || [], key, p => p.itemKey, p => extractAgentText(p.tab), 'tab');
+                    if (!matched) {
+                        throw new Error(`Tab "${key}" not found.`);
+                    }
+                    assertAgentEnabled(matched.disabled, `Tab "${key}"`);
+                    this.foundation.handleTabClick(matched.itemKey, createSyntheticAgentEvent(this.wrapperRef.current));
+                },
+            },
+        },
+    });
 }
 
 export default Tabs;
