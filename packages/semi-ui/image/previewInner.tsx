@@ -13,6 +13,8 @@ import PreviewImage from "./previewImage";
 import PreviewInnerFoundation, { PreviewInnerAdapter, RatioType } from "@douyinfe/semi-foundation/image/previewInnerFoundation";
 import { PreviewContext, PreviewContextProps } from "./previewContext";
 import { getScrollbarWidth } from "../_utils";
+import { AgentComponent } from "@ui-connect/core";
+import { createSyntheticAgentEvent, extractAgentText } from "../_utils/agent";
 import ReactDOM from "react-dom";
 
 const prefixCls = cssClasses.PREFIX;
@@ -354,6 +356,33 @@ export default class PreviewInner extends BaseComponent<PreviewInnerProps, Previ
         this.imageWrapRef = ref;
     };
 
+    getAgentAdapter = () => {
+        const { visible, infinite, previewTitle, closable, maskClosable, closeOnEsc } = this.props;
+        const { currentIndex, imgSrc, zoom, rotation } = this.state;
+        const total = imgSrc.length;
+        const canClose = closable !== false || maskClosable !== false || closeOnEsc !== false;
+        const switchTo = (dir: 'next' | 'prev') => {
+            const count = this.state.imgSrc.length;
+            const idx = this.state.currentIndex;
+            const ok = count !== 1 && (this.props.infinite || (dir === 'next' ? idx !== count - 1 : idx !== 0));
+            if (!ok) {
+                throw new Error(`No ${dir} image available.`);
+            }
+            this.handleSwitchImage(dir);
+        };
+        return {
+            type: 'image-preview',
+            getElement: () => this.imageWrapRef as unknown as HTMLElement | null,
+            getMeta: () => ({ label: extractAgentText(previewTitle) || 'Image preview', modal: true }),
+            getState: () => ({ visible: Boolean(visible), currentIndex, total, src: imgSrc[currentIndex] || null, zoom: Math.round(zoom * 100), rotation }),
+            actions: {
+                next: { description: 'View next image', execute: () => switchTo('next') },
+                prev: { description: 'View previous image', execute: () => switchTo('prev') },
+                ...(canClose ? { close: { description: 'Close image preview', execute: () => this.handlePreviewClose(createSyntheticAgentEvent(this.imageWrapRef as any)) } } : {}),
+            },
+        };
+    };
+
     render() {
         const {
             getPopupContainer,
@@ -497,6 +526,7 @@ export default class PreviewInner extends BaseComponent<PreviewInnerProps, Previ
                         onAdjustRatio={this.handleAdjustRatio}
                         renderPreviewMenu={renderPreviewMenu}
                     />
+                    <AgentComponent getAdapter={this.getAgentAdapter} />
                 </div>
             </Portal>
         );

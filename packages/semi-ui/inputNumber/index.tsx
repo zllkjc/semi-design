@@ -16,6 +16,8 @@ import { isNaN, isString, noop } from 'lodash';
 import { ArrayElement } from '../_base/base';
 import LocaleConsumer from '../locale/localeConsumer';
 import { Locale } from '../locale/interface';
+import { AgentComponent } from '@ui-connect/core';
+import { assertAgentEnabled, isAgentSecretProp } from '../_utils/agent';
 
 export interface ScientificNotationConfig {
     /** Number of digits threshold to trigger scientific notation display */
@@ -511,6 +513,58 @@ class InputNumber extends BaseComponent<InputNumberProps, InputNumberState> {
         return suffix;
     };
 
+    wrapperRef = React.createRef<HTMLDivElement>() as React.MutableRefObject<HTMLDivElement | null>;
+
+    getAgentAdapter = () => {
+        const isBlocked = () => Boolean(this.props.disabled || this.props.readonly || this.props.readOnly);
+        const setInput = (nextValue: string) => {
+            this.foundation.handleInputChange(nextValue, { target: { value: nextValue } } as any);
+            this.foundation.handleInputBlur({ target: { value: nextValue } } as any);
+        };
+        return {
+            type: 'input-number',
+            getElement: () => this.wrapperRef.current,
+            getMeta: () => ({
+                label: this.props['aria-label'] || (typeof this.props.insetLabel === 'string' ? this.props.insetLabel : undefined),
+                disabled: isBlocked(),
+                ...(isAgentSecretProp((this.props as Record<string, unknown>)['data-agent-secret']) ? { secret: true } : {}),
+            }),
+            getState: () => ({
+                value: this.state.number ?? null,
+                ...(typeof this.props.min === 'number' && Number.isFinite(this.props.min) ? { min: this.props.min } : {}),
+                ...(typeof this.props.max === 'number' && Number.isFinite(this.props.max) ? { max: this.props.max } : {}),
+                ...(typeof this.props.step === 'number' ? { step: this.props.step } : {}),
+            }),
+            actions: {
+                setValue: {
+                    description: 'Set the numeric value',
+                    inputSchema: { type: 'object' as const, properties: { value: { type: 'number' as const } }, required: ['value'] },
+                    execute: (input: Record<string, unknown>) => {
+                        assertAgentEnabled(isBlocked(), 'InputNumber', 'disabled or read-only');
+                        const num = Number(input.value);
+                        if (!Number.isFinite(num)) {
+                            throw new Error('InputNumber value must be a finite number.');
+                        }
+                        if (typeof this.props.min === 'number' && num < this.props.min) {
+                            throw new Error(`InputNumber value must be >= ${this.props.min}.`);
+                        }
+                        if (typeof this.props.max === 'number' && num > this.props.max) {
+                            throw new Error(`InputNumber value must be <= ${this.props.max}.`);
+                        }
+                        setInput(String(num));
+                    },
+                },
+                clear: {
+                    description: 'Clear this numeric input',
+                    execute: () => {
+                        assertAgentEnabled(isBlocked(), 'InputNumber', 'disabled or read-only');
+                        setInput('');
+                    },
+                },
+            },
+        };
+    };
+
     render() {
         const {
             disabled,
@@ -553,6 +607,8 @@ class InputNumber extends BaseComponent<InputNumberProps, InputNumberState> {
         });
 
         const buttons = this.renderButtons();
+        const { 'data-agent-secret': agentSecret, 'data-agent-ignore': agentIgnore, ...inputRest } = rest as Record<string, unknown>;
+        const isDirectSecret = isAgentSecretProp(agentSecret);
         const ariaProps = {
             'aria-disabled': disabled,
             step,
@@ -569,8 +625,11 @@ class InputNumber extends BaseComponent<InputNumberProps, InputNumberState> {
 
         const input = (
             <div
+                ref={el => { this.wrapperRef.current = el; }}
                 className={inputNumberCls}
                 style={style}
+                {...(agentIgnore !== undefined ? { 'data-agent-ignore': agentIgnore } : {})}
+                {...(isDirectSecret ? { 'data-agent-secret': agentSecret } : {})}
                 onMouseMove={e => this.handleInputMouseMove(e)}
                 onMouseEnter={e => this.handleInputMouseEnter(e)}
                 onMouseLeave={e => this.handleInputMouseLeave(e)}
@@ -578,7 +637,8 @@ class InputNumber extends BaseComponent<InputNumberProps, InputNumberState> {
                 <Input
                     role="spinbutton"
                     {...ariaProps}
-                    {...rest}
+                    {...(inputRest as any)}
+                    data-agent-ignore="true"
                     size={size}
                     disabled={disabled}
                     ref={this.setInputRef}
@@ -592,6 +652,7 @@ class InputNumber extends BaseComponent<InputNumberProps, InputNumberState> {
                 {(hideButtons || innerButtons) ? null : (
                     buttons
                 )}
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
         return input;

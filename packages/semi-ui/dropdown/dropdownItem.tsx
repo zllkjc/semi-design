@@ -6,6 +6,8 @@ import DropdownContext from './context';
 import BaseComponent from '../_base/baseComponent';
 import { IconTick } from '@douyinfe/semi-icons';
 import { noop } from 'lodash';
+import { AgentComponent } from '@ui-connect/core';
+import { assertAgentEnabled, createSyntheticAgentEvent, extractAgentText } from '../_utils/agent';
 
 import type { BaseProps } from '../_base/baseComponent';
 import type { DropdownContextType } from './context';
@@ -26,7 +28,10 @@ export interface DropdownItemProps extends BaseProps {
     onKeyDown?: (e: React.KeyboardEvent) => void;
     showTick?: boolean;
     /** internal prop, please do not use  */
-    hover?: boolean
+    hover?: boolean;
+    'data-agent-confirm'?: string;
+    'data-agent-ignore'?: string;
+    'data-agent-secret'?: string
 }
 
 const prefixCls = css.PREFIX;
@@ -62,6 +67,8 @@ class DropdownItemInner extends BaseComponent<DropdownItemProps & { innerRef?: R
         onMouseLeave: noop,
         forwardRef: noop,
     };
+
+    itemRef = React.createRef<HTMLLIElement | null>() as React.MutableRefObject<HTMLLIElement | null>;
 
 
     render() {
@@ -126,21 +133,53 @@ class DropdownItemInner extends BaseComponent<DropdownItemProps & { innerRef?: R
             );
         }
         return (
-            <li role="menuitem" tabIndex={-1} aria-disabled={disabled} {...events} onKeyDown={onKeyDown}
-                ref={(node: HTMLLIElement) => {
-                    forwardRef(node);
-                    if (typeof innerRef === 'function') {
-                        innerRef(node);
-                    } else if (innerRef && typeof innerRef === 'object') {
-                        (innerRef as React.MutableRefObject<HTMLLIElement>).current = node;
-                    }
-                }} className={itemclass} style={style} {...this.getDataAttr(this.props)}>
-                {tick}
-                {iconContent}
-                {children}
-            </li>
+            <>
+                <li role="menuitem" tabIndex={-1} aria-disabled={disabled} {...events} onKeyDown={onKeyDown}
+                    ref={(node: HTMLLIElement) => {
+                        this.itemRef.current = node;
+                        forwardRef(node);
+                        if (typeof innerRef === 'function') {
+                            innerRef(node);
+                        } else if (innerRef && typeof innerRef === 'object') {
+                            (innerRef as React.MutableRefObject<HTMLLIElement>).current = node;
+                        }
+                    }} className={itemclass} style={style} {...this.getDataAttr(this.props)}>
+                    {tick}
+                    {iconContent}
+                    {children}
+                </li>
+                <AgentComponent enabled={typeof this.props.onClick === 'function' || Boolean(disabled)} getAdapter={this.getAgentAdapter} />
+            </>
         );
     }
+
+    getAgentAdapter = () => ({
+        type: 'menu-item',
+        getElement: () => this.itemRef.current,
+        getMeta: () => ({
+            label: (this.props as Record<string, any>)['aria-label'] || extractAgentText(this.props.children),
+            disabled: Boolean(this.props.disabled),
+        }),
+        getState: () => ({
+            ...(this.props.selected || this.props.active ? { selected: true } : {}),
+            ...(this.props.type === 'danger' ? { danger: true } : {}),
+        }),
+        actions: typeof this.props.onClick === 'function'
+            ? {
+                click: {
+                    description: 'Click this dropdown menu item',
+                    execute: () => {
+                        assertAgentEnabled(this.props.disabled, 'Dropdown item');
+                        if (this.context.level === 1 && this.itemRef.current) {
+                            this.itemRef.current.click();
+                            return;
+                        }
+                        this.props.onClick?.(createSyntheticAgentEvent(this.itemRef.current));
+                    },
+                },
+            }
+            : {},
+    });
 }
 
 const DropdownItem = React.forwardRef<HTMLLIElement, DropdownItemProps>((props, ref) => {

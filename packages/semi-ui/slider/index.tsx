@@ -10,6 +10,8 @@ import ConfigContext, { ContextValue } from '../configProvider/context';
 import '@douyinfe/semi-foundation/slider/slider.scss';
 import { isEqual, noop } from 'lodash';
 import { getDefaultPropsFromGlobalConfig } from '../_utils';
+import { AgentComponent } from '@ui-connect/core';
+import { assertAgentEnabled } from '../_utils/agent';
 
 const prefixCls = cssClasses.PREFIX;
 
@@ -688,6 +690,7 @@ export default class Slider extends BaseComponent<SliderProps, SliderState> {
                     <span className={`${prefixCls}-boundary-min`}>{min}</span>
                     <span className={`${prefixCls}-boundary-max`}>{max}</span>
                 </div>
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
         if (!vertical) {
@@ -695,6 +698,68 @@ export default class Slider extends BaseComponent<SliderProps, SliderState> {
         }
         return slider;
     }
+
+    getAgentAdapter = () => {
+        const min = this.props.min ?? 0;
+        const max = this.props.max ?? 100;
+        const range = Boolean(this.props.range);
+        const step = this.props.step;
+        const snap = (raw: number) => {
+            const clamped = Math.min(max, Math.max(min, raw));
+            if (typeof step === 'number' && step > 0) {
+                return Math.min(max, min + Math.round((clamped - min) / step) * step);
+            }
+            if (step === null && this.props.marks) {
+                const keys = Object.keys(this.props.marks).map(Number).filter(Number.isFinite);
+                if (keys.length > 0) {
+                    return keys.reduce((a, b) => (Math.abs(b - clamped) < Math.abs(a - clamped) ? b : a));
+                }
+            }
+            return clamped;
+        };
+
+        return {
+            type: 'slider',
+            getElement: () => this.sliderEl.current,
+            getMeta: () => ({ label: this.props['aria-label'] || undefined, disabled: Boolean(this.props.disabled) }),
+            getState: () => ({ value: this.state.currentValue, min, max, step, ...(range ? { range: true } : {}) }),
+            actions: {
+                setValue: {
+                    description: range ? 'Set slider range [start, end]' : 'Set slider numeric value',
+                    inputSchema: {
+                        type: 'object' as const,
+                        properties: {
+                            value: range
+                                ? { type: 'array' as const, items: { type: 'number' as const }, minItems: 2, maxItems: 2 }
+                                : { type: 'number' as const },
+                        },
+                        required: ['value'],
+                    },
+                    execute: (input: Record<string, unknown>) => {
+                        assertAgentEnabled(this.props.disabled, 'Slider');
+                        let nextValue: number | number[];
+                        if (range) {
+                            if (!Array.isArray(input.value) || input.value.length !== 2 || input.value.some(v => !Number.isFinite(Number(v)))) {
+                                throw new Error('Range slider requires a 2-number array [min, max].');
+                            }
+                            nextValue = input.value.map(v => snap(Number(v))).sort((a, b) => a - b);
+                        } else {
+                            if (!Number.isFinite(Number(input.value))) {
+                                throw new Error('Slider value must be a finite number.');
+                            }
+                            nextValue = snap(Number(input.value));
+                        }
+                        const output = this.foundation.outPutValue(nextValue);
+                        if (!('value' in this.props)) {
+                            this.setState({ currentValue: output });
+                        }
+                        this.props.onChange?.(output);
+                        this.props.onAfterChange?.(output);
+                    },
+                },
+            },
+        };
+    };
 
     private _addEventListener<T extends keyof (HTMLElementEventMap & WindowEventMap)>(target: HTMLElement | Window, eventName: T, callback: EventListenerOrEventListenerObject, ...rests: any) {
         if (target.addEventListener) {

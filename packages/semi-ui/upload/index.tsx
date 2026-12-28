@@ -37,6 +37,8 @@ import type {
 import type { ValidateStatus } from '../_base/baseComponent';
 import { ShowTooltip } from '../typography';
 import { getDefaultPropsFromGlobalConfig } from '../_utils';
+import { AgentComponent } from '@ui-connect/core';
+import { assertAgentEnabled, extractAgentText } from '../_utils/agent';
 
 const prefixCls = cssClasses.PREFIX;
 
@@ -282,6 +284,7 @@ class Upload extends BaseComponent<UploadProps, UploadState> {
     });
 
     static FileCard = FileCard;
+    rootRef = React.createRef<HTMLDivElement>();
 
     constructor(props: UploadProps) {
         super(props);
@@ -1181,7 +1184,18 @@ class Upload extends BaseComponent<UploadProps, UploadState> {
         const dirProps = directory ? { directory: 'directory', webkitdirectory: 'webkitdirectory' } : {};
 
         return (
-            <div className={uploadCls} style={style} x-prompt-pos={promptPosition} {...this.getDataAttr(rest)}>
+            <div
+                ref={this.rootRef}
+                className={uploadCls}
+                style={style}
+                x-prompt-pos={promptPosition}
+                aria-label={(this.props as any)['aria-label']}
+                aria-labelledby={(this.props as any)['aria-labelledby']}
+                aria-errormessage={(this.props as any)['aria-errormessage']}
+                aria-describedby={(this.props as any)['aria-describedby']}
+                aria-invalid={(this.props as any)['aria-invalid']}
+                {...this.getDataAttr(rest)}
+            >
                 <input
                     key={this.state.inputKey}
                     capture={capture}
@@ -1220,8 +1234,46 @@ class Upload extends BaseComponent<UploadProps, UploadState> {
                 ) : null}
                 {this.renderFileList()}
                 {this.renderCropperModal()}
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
     }
+
+    getAgentAdapter = () => ({
+        type: 'upload',
+        getElement: () => this.rootRef.current,
+        getMeta: () => ({
+            label: !(this.props as any)['aria-labelledby'] && !(this.props as any)['aria-label'] ? extractAgentText(this.props.prompt) : undefined,
+            disabled: Boolean(this.props.disabled),
+        }),
+        getState: () => ({
+            count: this.state.fileList.length,
+            uploading: this.state.fileList.some(f => f.status === 'uploading'),
+            accept: this.props.accept || undefined,
+            multiple: Boolean(this.props.multiple),
+        }),
+        getItems: () => this.state.fileList.map(f => ({ uid: f.uid, name: f.name, status: f.status, size: f.size })),
+        actions: {
+            removeFile: {
+                description: 'Remove an uploaded file by uid or name',
+                execute: (params?: Record<string, any>) => {
+                    assertAgentEnabled(this.props.disabled, 'Upload');
+                    const target = params?.uid ?? params?.name;
+                    const file = this.state.fileList.find(f => f.uid === target || f.name === target);
+                    if (!file) {
+                        throw new Error(`Uploaded file not found: ${String(target)}`);
+                    }
+                    this.foundation.handleRemove(file);
+                },
+            },
+            clear: {
+                description: 'Clear all uploaded files',
+                execute: () => {
+                    assertAgentEnabled(this.props.disabled, 'Upload');
+                    this.foundation.handleClear();
+                },
+            },
+        },
+    });
 }
 export default Upload;

@@ -15,6 +15,7 @@ import Popover from '../popover';
 import Button from '../iconButton';
 import { Locale } from '../locale/interface';
 import { MonthCalendarProps } from './interface';
+import { CalendarAgentBridge } from './agentBridge';
 
 import '@douyinfe/semi-foundation/calendar/calendar.scss';
 
@@ -60,6 +61,7 @@ export default class monthCalendar extends BaseComponent<MonthCalendarProps, Mon
     static contextType = localeContext;
 
     cellDom: React.RefObject<HTMLDivElement>;
+    rootDom = React.createRef<HTMLDivElement>();
     foundation: CalendarFoundation;
     cardRef: Map<string, ReactInstance>;
     optionContainerEl: Map<string, HTMLDivElement>;
@@ -402,7 +404,7 @@ export default class monthCalendar extends BaseComponent<MonthCalendarProps, Mon
         return (
             <LocaleConsumer componentName="Calendar">
                 {(locale: Locale['Calendar'], localeCode: string, dateFnsLocale: Locale['dateFnsLocale']) => (
-                    <div role="grid" className={monthCls} style={monthStyle} {...this.getDataAttr(this.props)}>
+                    <div ref={this.rootDom} role="grid" className={monthCls} style={monthStyle} {...this.getDataAttr(this.props)}>
                         <div role="presentation" className={`${prefixCls}-sticky-top`}>
                             {header}
                             {this.renderHeader(dateFnsLocale)}
@@ -410,6 +412,7 @@ export default class monthCalendar extends BaseComponent<MonthCalendarProps, Mon
                         <div role="presentation" className={`${prefixCls}-grid-wrapper`}>
                             {this.renderMonthGrid()}
                         </div>
+                        <CalendarAgentBridge getElement={() => this.rootDom.current} mode={this.props.mode} displayValue={this.props.displayValue} events={this.props.events} header={this.props.header} onClick={this.props.onClick} />
                     </div>
                 )}
             </LocaleConsumer>

@@ -29,6 +29,8 @@ import Trigger from '../trigger';
 import Tag from '../tag';
 import TagInput from '../tagInput';
 import { getDefaultPropsFromGlobalConfig, isSemiIcon } from '../_utils';
+import { AgentComponent } from '@ui-connect/core';
+import { assertAgentEnabled, createSyntheticAgentEvent, extractAgentText, resolveAgentOption, toAgentSerializable } from '../_utils/agent';
 import { Position } from '../tooltip/index';
 
 export type { CascaderType, ShowNextType, KeyMapProps } from '@douyinfe/semi-foundation/cascader/foundation';
@@ -612,6 +614,7 @@ class Cascader extends BaseComponent<CascaderProps, CascaderState> {
                         className={tagCls}
                         closable
                         onClose={this.handleTagClose}
+                        data-agent-ignore="true"
                     >
                         {keyEntities[nodeKey].data[displayProp]}
                     </Tag>
@@ -649,6 +652,7 @@ class Cascader extends BaseComponent<CascaderProps, CascaderState> {
                 onRemove={this.onRemoveInTagInput}
                 placeholder={inputPlaceHolder}
                 expandRestTagsOnClick={false}
+                data-agent-ignore="true"
             />
         );
     }
@@ -678,7 +682,7 @@ class Cascader extends BaseComponent<CascaderProps, CascaderState> {
         return (
             <div className={wrappercls}>
                 <span className={spanCls}>{displayText ? displayText : inputPlaceHolder}</span>
-                {showInput && <Input ref={this.inputRef as any} size={size} {...inputProps} />}
+                {showInput && <Input ref={this.inputRef as any} size={size} {...inputProps} data-agent-ignore="true" />}
             </div>
         );
     }
@@ -1084,6 +1088,7 @@ class Cascader extends BaseComponent<CascaderProps, CascaderState> {
                 {...this.getDataAttr(this.props)}
             >
                 {inner}
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
     };
@@ -1127,6 +1132,124 @@ class Cascader extends BaseComponent<CascaderProps, CascaderState> {
             </Popover>
         );
     }
+
+    getAgentAdapter = () => {
+        const { multiple, displayProp = 'label', separator = ' / ', changeOnSelect } = this.props;
+        const getLabelPath = (key: string) =>
+            this.foundation.getItemPropPath(key, displayProp).map(extractAgentText).filter(Boolean).join(separator);
+        const isDisabledEntity = (entity: any): boolean => {
+            const { keyEntities, disabledKeys } = this.state;
+            if (disabledKeys?.has(entity.key) || entity.data?.disabled) {
+                return true;
+            }
+            return (Array.isArray(entity.path) ? entity.path : []).some(
+                (k: string) => disabledKeys?.has(k) || keyEntities[k]?.data?.disabled
+            );
+        };
+        const resolveEntity = (target: any) => {
+            const { keyEntities } = this.state;
+            const entities = Object.values(keyEntities || {}) as any[];
+            if (typeof target === 'string' && Object.prototype.hasOwnProperty.call(keyEntities, target)) {
+                return keyEntities[target];
+            }
+            if (Array.isArray(target)) {
+                const keyByPath = getKeyByValuePath(target);
+                if (keyByPath && keyEntities[keyByPath]) {
+                    return keyEntities[keyByPath];
+                }
+                const matches = entities.filter(e => isEqual(this.foundation.getItemPropPath(e.key, 'value'), target));
+                if (matches.length !== 1) {
+                    throw new Error(`${matches.length > 1 ? 'Ambiguous' : 'Cascader'} option path: ${JSON.stringify(target)}`);
+                }
+                return matches[0];
+            }
+            const byLabelPath = entities.filter(e => getLabelPath(e.key) === target);
+            if (byLabelPath.length > 1) {
+                throw new Error(`Ambiguous cascader option path: ${JSON.stringify(target)}`);
+            }
+            const matched = byLabelPath[0] ?? resolveAgentOption(entities, target, e => e.data?.value, e => extractAgentText(e.data?.label), 'cascader option');
+            if (!matched) {
+                throw new Error(`Cascader option not found: ${JSON.stringify(target)}`);
+            }
+            return matched;
+        };
+
+        return {
+            type: 'cascader',
+            getElement: () => ({ root: this.triggerRef.current, overlay: this.optionContainerEl.current }),
+            getMeta: () => ({
+                label: this.props['aria-label'] || extractAgentText(this.props.insetLabel) ||
+                    (!this.props['aria-labelledby'] ? this.props.placeholder || undefined : undefined),
+                disabled: Boolean(this.props.disabled),
+            }),
+            getState: () => {
+                const { selectedKeys, checkedKeys, isOpen } = this.state;
+                if (multiple) {
+                    const keys = Array.from(checkedKeys);
+                    return {
+                        value: keys.map(k => toAgentSerializable(this.foundation.getItemPropPath(k, 'value'))),
+                        labels: keys.map(getLabelPath),
+                        open: Boolean(isOpen),
+                        multiple: true,
+                    };
+                }
+                const key = Array.from(selectedKeys)[0];
+                return {
+                    value: key ? toAgentSerializable(this.foundation.getItemPropPath(key, 'value')) : null,
+                    label: key ? getLabelPath(key) : null,
+                    open: Boolean(isOpen),
+                    multiple: false,
+                };
+            },
+            getItems: () =>
+                Object.values(this.state.keyEntities || {}).map((entity: any) => ({
+                    key: entity.key,
+                    value: toAgentSerializable(entity.data?.value),
+                    label: extractAgentText(entity.data?.label),
+                    path: getLabelPath(entity.key),
+                    valuePath: toAgentSerializable(this.foundation.getItemPropPath(entity.key, 'value')),
+                    disabled: isDisabledEntity(entity),
+                    isLeaf: !entity.children || entity.children.length === 0,
+                })),
+            actions: {
+                [multiple ? 'toggle' : 'select']: {
+                    description: `${multiple ? 'Toggle' : 'Select'} a single cascader option by key, value, value path, or label path`,
+                    execute: (params?: Record<string, any>) => {
+                        assertAgentEnabled(this.props.disabled, 'Cascader');
+                        const raw = params?.value ?? params?.key ?? params?.path;
+                        const entity = resolveEntity(raw);
+                        assertAgentEnabled(isDisabledEntity(entity), `Cascader option "${JSON.stringify(raw)}"`);
+                        if (multiple) {
+                            this.foundation.onItemCheckboxClick(entity);
+                            return;
+                        }
+                        if (!changeOnSelect && entity.children && entity.children.length > 0) {
+                            throw new Error(`Cascader option "${String(raw)}" is not a leaf node (changeOnSelect is false).`);
+                        }
+                        this.foundation.handleItemClick(createSyntheticAgentEvent(this.triggerRef.current), entity);
+                    },
+                },
+                clear: {
+                    description: 'Clear selected value',
+                    execute: () => {
+                        assertAgentEnabled(this.props.disabled, 'Cascader');
+                        this.foundation.handleClear();
+                    },
+                },
+                open: {
+                    description: 'Open cascader dropdown',
+                    execute: () => {
+                        assertAgentEnabled(this.props.disabled, 'Cascader');
+                        this.foundation.open();
+                    },
+                },
+                close: {
+                    description: 'Close cascader dropdown',
+                    execute: () => this.foundation.close(),
+                },
+            },
+        };
+    };
 }
 
 export default Cascader;

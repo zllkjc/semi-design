@@ -21,6 +21,8 @@ import { RenderItemProps, Sortable } from '../_sortable';
 import { verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { FixedSizeList as VirtualList, ListChildComponentProps } from 'react-window';
 import AutoSizer from '../tree/autoSizer';
+import { AgentComponent } from '@ui-connect/core';
+import { assertAgentEnabled, extractAgentText, resolveAgentOption, toAgentSerializable } from '../_utils/agent';
 
 export interface DataItem extends BasicDataItem {
     label?: React.ReactNode;
@@ -262,6 +264,7 @@ class Transfer extends BaseComponent<TransferProps, TransferState> {
     };
 
     _treeRef: Tree = null;
+    rootRef = React.createRef<HTMLDivElement>();
 
     constructor(props: TransferProps) {
         super(props);
@@ -401,6 +404,7 @@ class Transfer extends BaseComponent<TransferProps, TransferState> {
                     disabled={disabled}
                     onChange={this.onInputChange}
                     {...inputProps}
+                    data-agent-ignore="true"
                 />
             </div>
         );
@@ -436,6 +440,7 @@ class Transfer extends BaseComponent<TransferProps, TransferState> {
                         size="small"
                         className={`${prefixCls}-header-all`}
                         onClick={onAllClick}
+                        data-agent-ignore="true"
                     >
                         {allContent}
                     </Button>
@@ -464,6 +469,7 @@ class Transfer extends BaseComponent<TransferProps, TransferState> {
                 role="listitem"
                 onChange={() => this.onSelectOrRemove(item)}
                 x-semi-children-alias={`dataSource[${index}].label`}
+                data-agent-ignore="true"
             >
                 {item.label}
             </Checkbox>
@@ -565,6 +571,7 @@ class Transfer extends BaseComponent<TransferProps, TransferState> {
                                     currentPage={currentPage}
                                     pageSize={pageSize}
                                     onPageChange={this.handleLeftPageChange}
+                                    data-agent-ignore="true"
                                 />
                             </div>
                         )}
@@ -640,6 +647,7 @@ class Transfer extends BaseComponent<TransferProps, TransferState> {
                 style={{ flex: 1, overflow: 'overlay' }}
                 onChange={onChange}
                 {...restTreeProps}
+                data-agent-ignore="true"
             />
         );
     }
@@ -894,14 +902,85 @@ class Transfer extends BaseComponent<TransferProps, TransferState> {
         return (
             <LocaleConsumer componentName="Transfer">
                 {(locale: Locale['Transfer']) => (
-                    <div className={transferCls} style={style} {...this.getDataAttr(rest)}>
+                    <div
+                        ref={this.rootRef}
+                        className={transferCls}
+                        style={style}
+                        aria-label={(this.props as any)['aria-label']}
+                        aria-labelledby={(this.props as any)['aria-labelledby']}
+                        aria-errormessage={(this.props as any)['aria-errormessage']}
+                        aria-describedby={(this.props as any)['aria-describedby']}
+                        aria-invalid={(this.props as any)['aria-invalid']}
+                        {...this.getDataAttr(rest)}
+                    >
                         {this.renderLeft(locale)}
                         {this.renderRight(locale)}
+                        <AgentComponent getAdapter={this.getAgentAdapter} />
                     </div>
                 )}
             </LocaleConsumer>
         );
     }
+
+    getAgentAdapter = () => {
+        const toggleItem = (params: Record<string, any> | undefined, wantSelected: boolean) => {
+            assertAgentEnabled(this.props.disabled, 'Transfer');
+            const target = params?.value ?? params?.key ?? params?.label;
+            const item =
+                this.state.data.find(d => d.key === target) ??
+                resolveAgentOption(this.state.data, target, d => d.value, d => extractAgentText(d.label), 'Transfer item');
+            if (!item) {
+                throw new Error(`Transfer item not found: ${String(target)}`);
+            }
+            assertAgentEnabled(item.disabled, `Transfer item "${String(target)}"`);
+            if (this.state.selectedItems.has(item.key) !== wantSelected) {
+                this.foundation.handleSelectOrRemove(item);
+            }
+        };
+
+        return {
+            type: 'transfer',
+            getElement: () => this.rootRef.current,
+            getMeta: () => ({ disabled: Boolean(this.props.disabled) }),
+            getState: () => ({
+                selectedValues: toAgentSerializable(this.foundation.getValuesAndItemsFromMap(this.state.selectedItems).values),
+                selectedKeys: Array.from(this.state.selectedItems.keys()),
+                totalCount: this.state.data.length,
+            }),
+            getItems: () =>
+                this.state.data.map(item => ({
+                    key: item.key,
+                    value: toAgentSerializable(item.value),
+                    label: extractAgentText(item.label),
+                    selected: this.state.selectedItems.has(item.key),
+                    disabled: Boolean(item.disabled),
+                })),
+            actions: {
+                select: {
+                    description: 'Select a single item by key, value, or label',
+                    execute: (params?: Record<string, any>) => toggleItem(params, true),
+                },
+                deselect: {
+                    description: 'Deselect a single item by key, value, or label',
+                    execute: (params?: Record<string, any>) => toggleItem(params, false),
+                },
+                selectAll: {
+                    description: 'Select all available items',
+                    execute: () => {
+                        assertAgentEnabled(this.props.disabled, 'Transfer');
+                        this.foundation.handleAll(true);
+                    },
+                },
+                clear: {
+                    description: 'Clear all selected items',
+                    execute: () => {
+                        assertAgentEnabled(this.props.disabled, 'Transfer');
+                        this.foundation.handleClear();
+                    },
+                },
+            },
+        };
+    };
 }
 
 export default Transfer;

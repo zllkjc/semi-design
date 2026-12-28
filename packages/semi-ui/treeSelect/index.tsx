@@ -47,6 +47,8 @@ import { Locale } from '../locale/interface';
 import Trigger from '../trigger';
 import TagInput from '../tagInput';
 import { isSemiIcon, getDefaultPropsFromGlobalConfig } from '../_utils';
+import { AgentComponent } from '@ui-connect/core';
+import { assertAgentEnabled, createSyntheticAgentEvent, extractAgentText, resolveAgentOption, toAgentSerializable } from '../_utils/agent';
 import { OptionProps, TreeProps, TreeState, FlattenNode, TreeNodeData, TreeNodeProps } from '../tree/interface';
 import { IconChevronDown, IconClear, IconSearch } from '@douyinfe/semi-icons';
 import CheckboxGroup from '../checkbox/checkboxGroup';
@@ -1188,6 +1190,7 @@ class TreeSelect extends BaseComponent<TreeSelectProps, TreeSelectState> {
                 {...this.getDataAttr(rest)}
             >
                 {inner}
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
     };
@@ -1218,13 +1221,14 @@ class TreeSelect extends BaseComponent<TreeSelectProps, TreeSelectState> {
             e.preventDefault();
             this.removeTag(key);
         };
-        const tagProps: Partial<TagProps> & React.Attributes = {
+        const tagProps: Partial<TagProps> & React.Attributes & { 'data-agent-ignore'?: string } = {
             size: size === 'small' ? 'small' : 'large',
             key: `tag-${value}-${idx}`,
             color: 'white',
             className: tagCls,
             closable,
             onClose,
+            'data-agent-ignore': 'true',
         };
         const item = nodes[0];
         const renderSelectedItem = isFunction(propRenderSelectedItem) ? propRenderSelectedItem :
@@ -1291,6 +1295,7 @@ class TreeSelect extends BaseComponent<TreeSelectProps, TreeSelectState> {
                 onRemove={itemKey => this.removeTag(itemKey)}
                 expandRestTagsOnClick={false}
                 preventScroll={preventScroll}
+                data-agent-ignore="true"
             />
         );
     };
@@ -1356,6 +1361,7 @@ class TreeSelect extends BaseComponent<TreeSelectProps, TreeSelectState> {
                                 placeholder={placeholder}
                                 {...baseInputProps}
                                 {...realInputProps}
+                                data-agent-ignore="true"
                             />
                         );
                     }}
@@ -1566,7 +1572,7 @@ class TreeSelect extends BaseComponent<TreeSelectProps, TreeSelectState> {
                     }
                     <div className={listCls} role="tree" aria-multiselectable={multiple ? true : false} style={optionListStyle}>
                         {noData ? this.renderEmpty() : (multiple ?
-                            (<CheckboxGroup value={Array.from(checkRelation === 'related' ? checkedKeys : realCheckedKeys)}>
+                            (<CheckboxGroup value={Array.from(checkRelation === 'related' ? checkedKeys : realCheckedKeys)} data-agent-ignore="true">
                                 {this.renderNodeList()}
                             </CheckboxGroup>) :
                             this.renderNodeList()
@@ -1617,6 +1623,101 @@ class TreeSelect extends BaseComponent<TreeSelectProps, TreeSelectState> {
             </Popover>
         );
     }
+
+    getAgentAdapter = () => {
+        const { multiple, checkRelation } = this.props;
+        const resolveEntity = (raw: unknown) => {
+            const { keyEntities } = this.state;
+            if (typeof raw === 'string' && Object.prototype.hasOwnProperty.call(keyEntities, raw)) {
+                return keyEntities[raw];
+            }
+            const matched = resolveAgentOption(
+                Object.values(keyEntities || {}) as any[],
+                raw,
+                item => item.data?.value,
+                item => extractAgentText(item.data?.label),
+                'TreeSelect option'
+            );
+            if (!matched) {
+                throw new Error(`TreeSelect option not found: ${String(raw)}`);
+            }
+            return matched;
+        };
+
+        return {
+            type: 'tree-select',
+            getElement: () => ({ root: this.triggerRef.current, overlay: this.optionContainerEl.current }),
+            getMeta: () => ({
+                label: this.props['aria-label'] || extractAgentText(this.props.insetLabel) ||
+                    (!this.props['aria-labelledby'] ? this.props.placeholder || undefined : undefined),
+                disabled: Boolean(this.props.disabled),
+            }),
+            getState: () => {
+                const { selectedKeys, checkedKeys, realCheckedKeys, keyEntities, isOpen } = this.state;
+                if (multiple) {
+                    const keys = Array.from(checkRelation === 'related' ? checkedKeys : realCheckedKeys);
+                    return {
+                        value: keys.map(k => toAgentSerializable(keyEntities[k]?.data?.value ?? k)),
+                        keys,
+                        open: Boolean(isOpen),
+                        multiple: true,
+                    };
+                }
+                const selectedKey = selectedKeys[0];
+                return {
+                    value: selectedKey != null ? toAgentSerializable(keyEntities[selectedKey]?.data?.value ?? selectedKey) : null,
+                    key: selectedKey ?? null,
+                    open: Boolean(isOpen),
+                    multiple: false,
+                };
+            },
+            getItems: () =>
+                Object.values(this.state.keyEntities || {}).map((entity: any) => ({
+                    key: entity.key,
+                    value: toAgentSerializable(entity.data?.value),
+                    label: extractAgentText(entity.data?.label),
+                    disabled: Boolean(this.state.disabledKeys?.has(entity.key) || entity.data?.disabled),
+                    expanded: Boolean(this.state.expandedKeys?.has(entity.key)),
+                })),
+            actions: {
+                [multiple ? 'toggle' : 'select']: {
+                    description: `${multiple ? 'Toggle' : 'Select'} a single tree option by key, value, or label`,
+                    execute: (params?: Record<string, any>) => {
+                        assertAgentEnabled(this.props.disabled, 'TreeSelect');
+                        const raw = params?.value ?? params?.key ?? params?.label;
+                        const entity = resolveEntity(raw);
+                        assertAgentEnabled(this.state.disabledKeys?.has(entity.key) || entity.data?.disabled, `TreeSelect option "${String(raw)}"`);
+                        const currentSet = checkRelation === 'related' ? this.state.checkedKeys : this.state.realCheckedKeys;
+                        this.foundation.handleNodeSelect(createSyntheticAgentEvent(this.triggerRef.current), {
+                            ...entity.data,
+                            eventKey: entity.key,
+                            pos: entity.pos,
+                            data: entity.data,
+                            ...(multiple ? { checked: Boolean(currentSet?.has(entity.key)) } : {}),
+                        });
+                    },
+                },
+                clear: {
+                    description: 'Clear selected value',
+                    execute: () => {
+                        assertAgentEnabled(this.props.disabled, 'TreeSelect');
+                        this.foundation.handleClear(createSyntheticAgentEvent(this.triggerRef.current));
+                    },
+                },
+                open: {
+                    description: 'Open tree select dropdown',
+                    execute: () => {
+                        assertAgentEnabled(this.props.disabled, 'TreeSelect');
+                        this.foundation.open();
+                    },
+                },
+                close: {
+                    description: 'Close tree select dropdown',
+                    execute: () => this.foundation.close(null),
+                },
+            },
+        };
+    };
 }
 
 export default TreeSelect;

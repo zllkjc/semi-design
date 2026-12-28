@@ -43,6 +43,8 @@ import {
 } from './interface';
 import CheckboxGroup from '../checkbox/checkboxGroup';
 import { getDefaultPropsFromGlobalConfig } from '../_utils';
+import { AgentComponent } from '@ui-connect/core';
+import { assertAgentEnabled, createSyntheticAgentEvent, extractAgentText, resolveAgentOption, toAgentSerializable } from '../_utils/agent';
 
 export * from './interface';
 export type { AutoSizerProps } from './autoSizer';
@@ -150,6 +152,7 @@ class Tree extends BaseComponent<TreeProps, TreeState> {
 
     static TreeNode: typeof TreeNode;
     inputRef: React.RefObject<typeof Input>;
+    rootRef = React.createRef<HTMLDivElement>();
     dragNode: any;
     context: ContextValue;
     virtualizedListRef: React.RefObject<any>;
@@ -644,6 +647,7 @@ class Tree extends BaseComponent<TreeProps, TreeState> {
                                 aria-label='Filter Tree'
                                 ref={this.inputRef as any}
                                 {...inputProps}
+                                data-agent-ignore="true"
                             />
                         );
                     }}
@@ -874,20 +878,91 @@ class Tree extends BaseComponent<TreeProps, TreeState> {
                     labelEllipsis: typeof labelEllipsis === 'undefined' ? virtualize : labelEllipsis,
                 }}
             >
-                <div aria-label={this.props['aria-label']} className={wrapperCls} style={style} {...this.getDataAttr(rest)}>
+                <div ref={this.rootRef} aria-label={this.props['aria-label']} className={wrapperCls} style={style} {...this.getDataAttr(rest)}>
                     {filterTreeNode ? this.renderInput() : null}
                     <div className={listCls} {...ariaAttr}>
                         {noData ? this.renderEmpty() : (multiple ?
-                            (<CheckboxGroup value={Array.from(checkRelation === 'related' ? checkedKeys : realCheckedKeys)}>
+                            (<CheckboxGroup value={Array.from(checkRelation === 'related' ? checkedKeys : realCheckedKeys)} data-agent-ignore="true">
                                 {this.renderNodeList()}
                             </CheckboxGroup>) :
                             this.renderNodeList()
                         )}
                     </div>
+                    <AgentComponent getAdapter={this.getAgentAdapter} />
                 </div>
             </TreeContext.Provider>
         );
     }
+
+    getAgentAdapter = () => {
+        const resolveNode = (params?: Record<string, any>) => {
+            const target = params?.key ?? params?.value ?? params?.label;
+            const keyEntities = this.state.keyEntities || {};
+            const entity =
+                typeof target === 'string' && Object.prototype.hasOwnProperty.call(keyEntities, target)
+                    ? keyEntities[target]
+                    : resolveAgentOption(Object.values(keyEntities) as any[], target, e => e.data?.value, e => extractAgentText(e.data?.label), 'tree node');
+            if (!entity) {
+                throw new Error(`Tree node not found: ${String(target)}`);
+            }
+            const nodeProps = this.foundation.getTreeNodeProps(entity.key);
+            return {
+                entity,
+                nodeProps,
+                treeNode: { ...nodeProps, ...entity.data, eventKey: entity.key, pos: entity.pos, data: entity.data } as any,
+                target,
+            };
+        };
+        const setExpanded = (params: Record<string, any> | undefined, wantExpanded: boolean) => {
+            const { entity, treeNode } = resolveNode(params);
+            if (Boolean(this.state.expandedKeys?.has(entity.key)) !== wantExpanded) {
+                this.foundation.handleNodeExpand(createSyntheticAgentEvent(this.rootRef.current), treeNode);
+            }
+        };
+
+        return {
+            type: 'tree',
+            getElement: () => this.rootRef.current,
+            getMeta: () => ({ label: this.props['aria-label'] || undefined, disabled: Boolean(this.props.disabled) }),
+            getState: () => ({
+                multiple: Boolean(this.props.multiple),
+                selectedKeys: this.state.selectedKeys || [],
+                checkedKeys: this.props.multiple
+                    ? Array.from(this.props.checkRelation === 'related' ? (this.state.checkedKeys || []) : (this.state.realCheckedKeys || []))
+                    : [],
+                expandedKeys: Array.from(this.state.expandedKeys || []),
+            }),
+            getItems: () => {
+                const { keyEntities, expandedKeys, selectedKeys, checkedKeys, realCheckedKeys, disabledKeys } = this.state;
+                const activeChecked = this.props.checkRelation === 'related' ? checkedKeys : realCheckedKeys;
+                return Object.values(keyEntities || {}).map((entity: any) => ({
+                    key: entity.key,
+                    value: toAgentSerializable(entity.data?.value),
+                    label: extractAgentText(entity.data?.label),
+                    disabled: Boolean(disabledKeys?.has(entity.key) || entity.data?.disabled),
+                    expanded: Boolean(expandedKeys?.has(entity.key)),
+                    selected: (selectedKeys || []).includes(entity.key),
+                    checked: Boolean(activeChecked?.has(entity.key)),
+                }));
+            },
+            actions: {
+                select: {
+                    description: 'Select or toggle a tree node by key, value, or label',
+                    execute: (params?: Record<string, any>) => {
+                        assertAgentEnabled(this.props.disabled, 'Tree');
+                        const { entity, nodeProps, treeNode, target } = resolveNode(params);
+                        assertAgentEnabled(nodeProps?.disabled || entity.data?.disabled || this.state.disabledKeys?.has(entity.key), `Tree node "${String(target)}"`);
+                        this.foundation.handleNodeSelect(createSyntheticAgentEvent(this.rootRef.current), treeNode);
+                    },
+                },
+                expand: { description: 'Expand a tree node', execute: (p?: Record<string, any>) => setExpanded(p, true) },
+                collapse: { description: 'Collapse a tree node', execute: (p?: Record<string, any>) => setExpanded(p, false) },
+                ...(this.props.filterTreeNode
+                    ? { search: { description: 'Filter tree nodes by search text', execute: (p?: Record<string, any>) => this.search(String(p?.value ?? p?.query ?? '')) } }
+                    : {}),
+            },
+        };
+    };
 }
 
 Tree.TreeNode = TreeNode;

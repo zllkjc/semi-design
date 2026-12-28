@@ -32,6 +32,8 @@ import { getUuidShort } from '@douyinfe/semi-foundation/utils/uuid';
 import '@douyinfe/semi-foundation/select/select.scss';
 import type { Locale } from '../locale/interface';
 import type { Position, TooltipProps } from '../tooltip';
+import { AgentComponent } from '@ui-connect/core';
+import { assertAgentEnabled, createSyntheticAgentEvent, extractAgentText, resolveAgentOption, toAgentSerializable } from '../_utils/agent';
 export type { OptionProps } from './option';
 export type { OptionGroupProps } from './optionGroup';
 export type { VirtualRowProps } from './virtualRow';
@@ -724,6 +726,7 @@ class Select<T = BasicSelectValue> extends BaseComponent<SelectProps<T>, SelectS
         }
         return (
             <Input
+                data-agent-ignore="true"
                 ref={this.inputRef as any}
                 size={size}
                 aria-activedescendant={focusIndex !== -1 ? `${this.selectID}-option-${focusIndex}` : ''}
@@ -775,7 +778,7 @@ class Select<T = BasicSelectValue> extends BaseComponent<SelectProps<T>, SelectS
         };
 
         return (
-            <div className={wrapperCls}>
+            <div className={wrapperCls} data-agent-ignore="true">
                 <Input
                     ref={this.dropdownInputRef}
                     prefix={<IconSearch></IconSearch>}
@@ -1515,9 +1518,138 @@ class Select<T = BasicSelectValue> extends BaseComponent<SelectProps<T>, SelectS
                 {...this.getDataAttr(rest)}
             >
                 {inner}
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
     }
+
+    getAgentAdapter = () => {
+        const getOptions = () => (this.state.options || []).filter(opt => !opt._inputCreateOnly);
+        const resolveOpt = (target: unknown) =>
+            resolveAgentOption(getOptions(), target, o => o.value, o => extractAgentText(o.label), 'Option');
+        // Batch Foundation updates so React 16/17 async calls keep prior state for _notifyChange diffs.
+        const runBatched = (fn: () => void) =>
+            typeof (ReactDOM as any).unstable_batchedUpdates === 'function'
+                ? (ReactDOM as any).unstable_batchedUpdates(fn)
+                : fn();
+
+        return {
+            type: 'select',
+            getElement: () => ({ root: this.triggerRef.current, overlay: this.optionContainerEl.current }),
+            getMeta: () => ({
+                label: this.props['aria-label'] || extractAgentText(this.props.insetLabel) ||
+                    (!this.props['aria-labelledby'] ? extractAgentText(this.props.placeholder) : undefined),
+                disabled: Boolean(this.props.disabled),
+                pending: Boolean(this.props.loading),
+            }),
+            getState: () => {
+                const values = Array.from(this.state.selections.values()).map(item => toAgentSerializable(item?.value));
+                return {
+                    value: this.props.multiple ? values : (values[0] ?? null),
+                    open: Boolean(this.state.isOpen),
+                    ...(this.props.multiple ? { multiple: true } : {}),
+                    ...(this.props.multiple && typeof this.props.max === 'number' ? { max: this.props.max } : {}),
+                };
+            },
+            getItems: () =>
+                getOptions().map(opt => ({
+                    value: toAgentSerializable(opt.value),
+                    label: extractAgentText(opt.label) ?? String(opt.value ?? ''),
+                    ...(opt.disabled ? { disabled: true } : {}),
+                })),
+            actions: {
+                select: {
+                    description: 'Select a single option by value or label',
+                    inputSchema: {
+                        type: 'object' as const,
+                        properties: { value: { type: ['string', 'number'] as const } },
+                        required: ['value'],
+                    },
+                    execute: (input: Record<string, unknown>) => {
+                        assertAgentEnabled(this.props.disabled, 'Select');
+                        const matched = resolveOpt(input.value);
+                        if (!matched && !this.props.allowCreate) {
+                            throw new Error(`Option "${String(input.value)}" not found.`);
+                        }
+                        const candidate = matched
+                            ? { ...matched }
+                            : { value: input.value, label: String(input.value), _inputCreateOnly: true };
+                        if (this.props.multiple && this.state.selections.has(candidate.label)) {
+                            return;
+                        }
+                        assertAgentEnabled(matched?.disabled, `Option "${String(input.value)}"`);
+                        if (this.props.multiple && typeof this.props.max === 'number' && this.state.selections.size >= this.props.max) {
+                            this.foundation.onSelect(candidate as any, -1, createSyntheticAgentEvent(this.triggerRef.current));
+                            throw new Error(`Cannot select more than ${this.props.max} option(s).`);
+                        }
+                        const idx = matched ? (this.state.options || []).indexOf(matched) : -1;
+                        const wasOpen = this.state.isOpen;
+                        runBatched(() => {
+                            this.foundation.onSelect(candidate as any, idx, createSyntheticAgentEvent(this.triggerRef.current));
+                            if (!this.props.multiple && 'value' in this.props && !wasOpen) {
+                                this.foundation.handlePopoverClose();
+                            }
+                        });
+                    },
+                },
+                ...(this.props.multiple
+                    ? {
+                        deselect: {
+                            description: 'Remove a selected option by value or label',
+                            inputSchema: {
+                                type: 'object' as const,
+                                properties: { value: { type: ['string', 'number'] as const } },
+                                required: ['value'],
+                            },
+                            execute: (input: Record<string, unknown>) => {
+                                assertAgentEnabled(this.props.disabled, 'Select');
+                                const matched = resolveOpt(input.value);
+                                const selected = matched
+                                    ? this.state.selections.get(matched.label)
+                                    : Array.from(this.state.selections.values()).find(
+                                        item => item.value === input.value || extractAgentText(item.label) === String(input.value)
+                                    );
+                                if (!selected) {
+                                    return;
+                                }
+                                assertAgentEnabled(selected.disabled || matched?.disabled, `Option "${String(input.value)}"`, 'disabled and cannot be removed');
+                                runBatched(() => this.foundation.removeTag(selected));
+                            },
+                        },
+                    }
+                    : {}),
+                clear: {
+                    description: 'Clear current selection',
+                    execute: () => {
+                        assertAgentEnabled(this.props.disabled, 'Select');
+                        runBatched(() => {
+                            if (this.props.filter && this.props.searchPosition === strings.SEARCH_POSITION_TRIGGER) {
+                                this.foundation.clearInput(createSyntheticAgentEvent(this.triggerRef.current));
+                            }
+                            this.foundation.clearSelected();
+                        });
+                    },
+                },
+                open: {
+                    description: 'Open the dropdown menu',
+                    execute: () => {
+                        assertAgentEnabled(this.props.disabled, 'Select');
+                        if (!this.state.isOpen) {
+                            this.foundation.open();
+                        }
+                    },
+                },
+                close: {
+                    description: 'Close the dropdown menu',
+                    execute: () => {
+                        if (this.state.isOpen) {
+                            this.foundation.close();
+                        }
+                    },
+                },
+            },
+        };
+    };
 
     render() {
         const { direction } = this.context;
