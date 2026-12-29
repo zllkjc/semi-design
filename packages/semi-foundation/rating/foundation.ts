@@ -1,5 +1,6 @@
 import BaseFoundation, { DefaultAdapter } from '../base/foundation';
 import warning from '../utils/warning';
+import { assertNotDisabled } from '../utils/command';
 
 export interface RatingAdapter<P = Record<string, any>, S = Record<string, any>> extends DefaultAdapter<P, S> {
     focus: () => void;
@@ -95,12 +96,46 @@ export default class RatingFoundation<P = Record<string, any>, S = Record<string
         this._adapter.notifyHoverChange(undefined, null);
     }
 
+    /**
+     * Validates and normalizes a rating value against count, allowHalf, and allowClear rules.
+     */
+    normalizeScore(rawValue: unknown): number {
+        const num = Number(rawValue);
+        const { count = 5, allowHalf, allowClear } = this.getProps();
+        if (!Number.isFinite(num) || num < 0 || num > count) {
+            throw new Error(`Rating value must be between 0 and ${count}.`);
+        }
+        const normalized = allowHalf ? Math.round(num * 2) / 2 : Math.round(num);
+        if (normalized === 0 && allowClear === false && this.getState('value') !== 0) {
+            throw new Error('Rating cannot be cleared when allowClear is false.');
+        }
+        return normalized;
+    }
+
+    getSemanticState() {
+        const { count, allowHalf } = this.getProps();
+        return {
+            value: this.getState('value'),
+            count,
+            ...(allowHalf ? { allowHalf: true } : {}),
+        };
+    }
+
+    _commitScore(score: number) {
+        this._adapter.updateValue(score);
+    }
+
+    setScore(rawValue: unknown) {
+        assertNotDisabled(this.getProp('disabled'), 'Rating is disabled.');
+        this._commitScore(this.normalizeScore(rawValue));
+    }
+
     handleClick(event: any, index: number) {
         const { allowClear } = this.getProps();
         const { value } = this.getStates();
         const newValue = this.getStarValue(index, event.pageX);
         const isReset = allowClear ? newValue === value : false;
-        this._adapter.updateValue(isReset ? 0 : newValue);
+        this._commitScore(isReset ? 0 : newValue);
         if (isReset) {
             this._adapter.notifyHoverChange(undefined, newValue);
         } else {
@@ -138,7 +173,7 @@ export default class RatingFoundation<P = Record<string, any>, S = Record<string
         }
         if (['ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown'].includes(key)) {
             this._adapter.notifyKeyDown(event);
-            this._adapter.updateValue(newValue);
+            this._commitScore(newValue);
             this.changeFocusStar(newValue, event);
             event.preventDefault();
             this._adapter.notifyHoverChange(undefined, null);

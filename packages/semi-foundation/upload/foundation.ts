@@ -3,6 +3,7 @@ import isPromise from '../utils/isPromise';
 import { getUuidv4 } from '../utils/uuid';
 import { strings, numbers } from './constants';
 import { getFileSize, byteKB, endsWith, mapFileTree } from './utils';
+import { assertNotDisabled } from '../utils/command';
 
 const {
     FILE_STATUS_UPLOADING,
@@ -852,6 +853,41 @@ class UploadFoundation<P = Record<string, any>, S = Record<string, any>> extends
 
     _getFileIndex(file: CustomFile | BaseFileItem, fileList: Array<BaseFileItem>): number {
         return fileList.findIndex(item => item.uid === file.uid);
+    }
+
+    getSemanticState() {
+        const fileList: Array<BaseFileItem> = this.getState('fileList') || [];
+        return {
+            count: fileList.length,
+            uploading: fileList.some(f => f.status === 'uploading'),
+            accept: this.getProp('accept') || undefined,
+            multiple: Boolean(this.getProp('multiple')),
+        };
+    }
+
+    getSemanticItems() {
+        const fileList: Array<BaseFileItem> = this.getState('fileList') || [];
+        return fileList.map(file => ({
+            uid: file.uid,
+            name: file.name,
+            status: file.status,
+            size: file.size,
+        }));
+    }
+
+    removeFileByTarget(target: unknown): void {
+        assertNotDisabled(this.getProp('disabled'), 'Upload is disabled');
+        const fileList: Array<BaseFileItem> = this.getState('fileList') || [];
+        const file = fileList.find(f => f.uid === target || f.name === target);
+        if (!file) {
+            throw new Error(`Uploaded file not found: ${String(target)}`);
+        }
+        this.handleRemove(file);
+    }
+
+    clearFiles(): void {
+        assertNotDisabled(this.getProp('disabled'), 'Upload is disabled');
+        this.handleClear();
     }
 
     handleRemove(file: BaseFileItem): void {

@@ -24,6 +24,7 @@ import {
 
 import type { KeyMapProps } from './treeUtil';
 import { strings } from './constants';
+import { assertNotDisabled, resolveOptionByTarget, toSerializable } from '../utils/command';
 export type { KeyMapProps };
 
 export interface BasicTreeNodeProps {
@@ -564,6 +565,81 @@ export default class TreeFoundation extends BaseFoundation<TreeAdapter, BasicTre
             filteredExpandedKeys: newFilteredExpandedKeys,
             filteredShownKeys,
         });
+    }
+
+    getSemanticState() {
+        const { selectedKeys, checkedKeys, realCheckedKeys, expandedKeys } = this.getStates();
+        const { multiple, checkRelation } = this.getProps();
+        return {
+            multiple: Boolean(multiple),
+            selectedKeys: selectedKeys || [],
+            checkedKeys: multiple
+                ? Array.from(checkRelation === 'related' ? (checkedKeys || []) : (realCheckedKeys || []))
+                : [],
+            expandedKeys: Array.from(expandedKeys || []),
+        };
+    }
+
+    getSemanticItems(getLabelText: (label: any) => string | undefined) {
+        const { keyEntities, expandedKeys, selectedKeys, checkedKeys, realCheckedKeys, disabledKeys } = this.getStates();
+        const activeChecked = this.getProp('checkRelation') === 'related' ? checkedKeys : realCheckedKeys;
+        return Object.values(keyEntities || {}).map((entity: any) => ({
+            key: entity.key,
+            value: toSerializable(entity.data?.value),
+            label: getLabelText(entity.data?.label),
+            disabled: Boolean(disabledKeys?.has(entity.key) || entity.data?.disabled),
+            expanded: Boolean(expandedKeys?.has(entity.key)),
+            selected: (selectedKeys || []).includes(entity.key),
+            checked: Boolean(activeChecked?.has(entity.key)),
+        }));
+    }
+
+    resolveEntity(target: unknown, getLabelText: (label: any) => string | undefined): BasicKeyEntity {
+        const keyEntities: BasicKeyEntities = this.getState('keyEntities') || {};
+        if (typeof target === 'string' && Object.prototype.hasOwnProperty.call(keyEntities, target)) {
+            return keyEntities[target];
+        }
+        const entities = Object.values(keyEntities);
+        const matched = resolveOptionByTarget(
+            entities,
+            target,
+            entity => entity.data?.value,
+            entity => getLabelText(entity.data?.label),
+            'tree node'
+        );
+        if (!matched) {
+            throw new Error(`Tree node not found: ${String(target)}`);
+        }
+        return matched;
+    }
+
+    buildTreeNodePayload(entity: BasicKeyEntity): BasicTreeNodeProps {
+        const nodeProps = this.getTreeNodeProps(entity.key);
+        return {
+            ...nodeProps,
+            ...entity.data,
+            eventKey: entity.key,
+            pos: entity.pos,
+            data: entity.data,
+        };
+    }
+
+    selectNodeByTarget(target: unknown, getLabelText: (label: any) => string | undefined, event?: any) {
+        assertNotDisabled(this.getProp('disabled'), 'Tree is disabled');
+        const entity = this.resolveEntity(target, getLabelText);
+        const payload = this.buildTreeNodePayload(entity);
+        if (payload.disabled || entity.data?.disabled || this.getState('disabledKeys')?.has(entity.key)) {
+            throw new Error(`Tree node is disabled: ${String(target)}`);
+        }
+        this.handleNodeSelect(event, payload);
+    }
+
+    setNodeExpandedByTarget(target: unknown, expanded: boolean, getLabelText: (label: any) => string | undefined, event?: any) {
+        const entity = this.resolveEntity(target, getLabelText);
+        const isExpanded = Boolean(this.getState('expandedKeys')?.has(entity.key));
+        if (isExpanded !== expanded) {
+            this.handleNodeExpand(event, this.buildTreeNodePayload(entity));
+        }
     }
 
     handleNodeSelect(e: any, treeNode: BasicTreeNodeProps) {

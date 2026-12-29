@@ -14,6 +14,7 @@ import { split, isUndefined } from 'lodash';
 import { isValid, format, getHours } from 'date-fns';
 import { utcToZonedTime, zonedTimeToUtc } from '../utils/date-fns-extra';
 import isNullOrUndefined from '../utils/isNullOrUndefined';
+import { assertNotDisabled } from '../utils/command';
 
 export type Position =
     | 'top'
@@ -342,6 +343,84 @@ class TimePickerFoundation<P = Record<string, any>, S = Record<string, any>> ext
             this._adapter.togglePanel(visible);
         }
         this._adapter.notifyOpenChange(visible);
+    }
+
+    getSemanticState() {
+        const format = this.getDefaultFormatIfNeed();
+        const { type } = this.getProps();
+        const { inputValue, open } = this.getStates();
+        return {
+            value: inputValue || '',
+            open: Boolean(open),
+            format,
+            ...(type === strings.TYPE_TIME_RANGE_PICKER ? { range: true } : {}),
+        };
+    }
+
+    /**
+     * Semantic command to validate and commit a time or time-range string,
+     * rejecting disabled states, format mismatches, and disabled HMS values.
+     */
+    setTimeFromInput(rawValue: unknown, applyInput?: (value: string) => void) {
+        assertNotDisabled(this.getProp('disabled'), 'TimePicker is disabled.');
+        const raw = String(rawValue ?? '');
+        if (raw !== '') {
+            const rangeSeparator = this.getProp('rangeSeparator') ?? strings.DEFAULT_RANGE_SEPARATOR;
+            const inputValues = split(raw, rangeSeparator);
+            const formatToken = this.getValidFormat();
+            const expectedCount = this.getProp('type') === strings.TYPE_TIME_RANGE_PICKER ? 2 : 1;
+            if (
+                inputValues.length !== expectedCount ||
+                inputValues.some(part => !isTimeFormatLike(part, formatToken))
+            ) {
+                throw new Error(`Invalid time "${raw}" (expected format "${formatToken}").`);
+            }
+            const dates = this.parseInput(raw);
+            if (
+                !Array.isArray(dates) ||
+                dates.length !== expectedCount ||
+                dates.some(d => !(d instanceof Date) || Number.isNaN(d.getTime()))
+            ) {
+                throw new Error(`Invalid time "${raw}" (expected format "${formatToken}").`);
+            }
+            if (this.validateDates(dates)) {
+                throw new Error(`Time "${raw}" is disabled or invalid.`);
+            }
+        }
+        if (applyInput) {
+            applyInput(raw);
+        } else {
+            this.handleInputChange(raw);
+        }
+        if (this.getState('open')) {
+            this.handlePanelClose(true, undefined);
+        }
+    }
+
+    clearTime(applyInput?: (value: string) => void) {
+        assertNotDisabled(this.getProp('disabled'), 'TimePicker is disabled.');
+        if (applyInput) {
+            applyInput('');
+        } else {
+            this.handleInputChange('');
+        }
+    }
+
+    openTimePanel(openFn?: () => void) {
+        assertNotDisabled(this.getProp('disabled'), 'TimePicker is disabled.');
+        if (!this.getState('open')) {
+            if (openFn) {
+                openFn();
+            } else {
+                this.handlePanelOpen();
+            }
+        }
+    }
+
+    closeTimePanel() {
+        if (this.getState('open')) {
+            this.handlePanelClose(true, undefined);
+        }
     }
 
     handleInputChange(input: string) {

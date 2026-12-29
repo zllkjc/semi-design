@@ -10053,6 +10053,21 @@
             "import": "./lib/es/slider/foundation.js",
             "require": "./lib/cjs/slider/foundation.js"
         },
+        "./lib/es/slider/rtl.scss": {
+            "import": "./lib/es/slider/rtl.scss",
+            "require": "./lib/cjs/slider/rtl.scss",
+            "default": "./lib/es/slider/rtl.scss"
+        },
+        "./lib/cjs/slider/rtl.scss": {
+            "import": "./lib/es/slider/rtl.scss",
+            "require": "./lib/cjs/slider/rtl.scss",
+            "default": "./lib/es/slider/rtl.scss"
+        },
+        "./slider/rtl.scss": {
+            "import": "./lib/es/slider/rtl.scss",
+            "require": "./lib/cjs/slider/rtl.scss",
+            "default": "./lib/es/slider/rtl.scss"
+        },
         "./lib/es/slider/slider.css": {
             "import": "./lib/es/slider/slider.css",
             "require": "./lib/cjs/slider/slider.css",
@@ -13218,6 +13233,36 @@
             "import": "./lib/es/utils/classnames.js",
             "require": "./lib/cjs/utils/classnames.js"
         },
+        "./lib/es/utils/command.js": {
+            "types": "./lib/es/utils/command.d.ts",
+            "import": "./lib/es/utils/command.js",
+            "require": "./lib/cjs/utils/command.js"
+        },
+        "./lib/es/utils/command": {
+            "types": "./lib/es/utils/command.d.ts",
+            "import": "./lib/es/utils/command.js",
+            "require": "./lib/cjs/utils/command.js"
+        },
+        "./lib/cjs/utils/command.js": {
+            "types": "./lib/es/utils/command.d.ts",
+            "import": "./lib/es/utils/command.js",
+            "require": "./lib/cjs/utils/command.js"
+        },
+        "./lib/cjs/utils/command": {
+            "types": "./lib/es/utils/command.d.ts",
+            "import": "./lib/es/utils/command.js",
+            "require": "./lib/cjs/utils/command.js"
+        },
+        "./utils/command.js": {
+            "types": "./lib/es/utils/command.d.ts",
+            "import": "./lib/es/utils/command.js",
+            "require": "./lib/cjs/utils/command.js"
+        },
+        "./utils/command": {
+            "types": "./lib/es/utils/command.d.ts",
+            "import": "./lib/es/utils/command.js",
+            "require": "./lib/cjs/utils/command.js"
+        },
         "./lib/es/utils/date-fns-extra.js": {
             "types": "./lib/es/utils/date-fns-extra.d.ts",
             "import": "./lib/es/utils/date-fns-extra.js",
@@ -13277,6 +13322,36 @@
             "types": "./lib/es/utils/dom.d.ts",
             "import": "./lib/es/utils/dom.js",
             "require": "./lib/cjs/utils/dom.js"
+        },
+        "./lib/es/utils/escapeHtml.js": {
+            "types": "./lib/es/utils/escapeHtml.d.ts",
+            "import": "./lib/es/utils/escapeHtml.js",
+            "require": "./lib/cjs/utils/escapeHtml.js"
+        },
+        "./lib/es/utils/escapeHtml": {
+            "types": "./lib/es/utils/escapeHtml.d.ts",
+            "import": "./lib/es/utils/escapeHtml.js",
+            "require": "./lib/cjs/utils/escapeHtml.js"
+        },
+        "./lib/cjs/utils/escapeHtml.js": {
+            "types": "./lib/es/utils/escapeHtml.d.ts",
+            "import": "./lib/es/utils/escapeHtml.js",
+            "require": "./lib/cjs/utils/escapeHtml.js"
+        },
+        "./lib/cjs/utils/escapeHtml": {
+            "types": "./lib/es/utils/escapeHtml.d.ts",
+            "import": "./lib/es/utils/escapeHtml.js",
+            "require": "./lib/cjs/utils/escapeHtml.js"
+        },
+        "./utils/escapeHtml.js": {
+            "types": "./lib/es/utils/escapeHtml.d.ts",
+            "import": "./lib/es/utils/escapeHtml.js",
+            "require": "./lib/cjs/utils/escapeHtml.js"
+        },
+        "./utils/escapeHtml": {
+            "types": "./lib/es/utils/escapeHtml.d.ts",
+            "import": "./lib/es/utils/escapeHtml.js",
+            "require": "./lib/cjs/utils/escapeHtml.js"
         },
         "./lib/es/utils/function.js": {
             "types": "./lib/es/utils/function.d.ts",
@@ -13637,6 +13712,36 @@
             "types": "./lib/es/utils/isPromise.d.ts",
             "import": "./lib/es/utils/isPromise.js",
             "require": "./lib/cjs/utils/isPromise.js"
+        },
+        "./lib/es/utils/isReactRenderable.js": {
+            "types": "./lib/es/utils/isReactRenderable.d.ts",
+            "import": "./lib/es/utils/isReactRenderable.js",
+            "require": "./lib/cjs/utils/isReactRenderable.js"
+        },
+        "./lib/es/utils/isReactRenderable": {
+            "types": "./lib/es/utils/isReactRenderable.d.ts",
+            "import": "./lib/es/utils/isReactRenderable.js",
+            "require": "./lib/cjs/utils/isReactRenderable.js"
+        },
+        "./lib/cjs/utils/isReactRenderable.js": {
+            "types": "./lib/es/utils/isReactRenderable.d.ts",
+            "import": "./lib/es/utils/isReactRenderable.js",
+            "require": "./lib/cjs/utils/isReactRenderable.js"
+        },
+        "./lib/cjs/utils/isReactRenderable": {
+            "types": "./lib/es/utils/isReactRenderable.d.ts",
+            "import": "./lib/es/utils/isReactRenderable.js",
+            "require": "./lib/cjs/utils/isReactRenderable.js"
+        },
+        "./utils/isReactRenderable.js": {
+            "types": "./lib/es/utils/isReactRenderable.d.ts",
+            "import": "./lib/es/utils/isReactRenderable.js",
+            "require": "./lib/cjs/utils/isReactRenderable.js"
+        },
+        "./utils/isReactRenderable": {
+            "types": "./lib/es/utils/isReactRenderable.d.ts",
+            "import": "./lib/es/utils/isReactRenderable.js",
+            "require": "./lib/cjs/utils/isReactRenderable.js"
         },
         "./lib/es/utils/isString.js": {
             "types": "./lib/es/utils/isString.d.ts",

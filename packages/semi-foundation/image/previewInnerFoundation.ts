@@ -148,6 +148,46 @@ export default class PreviewInnerFoundation<P = Record<string, any>, S = Record<
         }
     }
 
+    getSemanticState() {
+        const { currentIndex, imgSrc, zoom, rotation } = this.getStates();
+        return {
+            visible: Boolean(this.getProp('visible')),
+            currentIndex,
+            total: imgSrc.length,
+            src: imgSrc[currentIndex] || null,
+            zoom: Math.round(zoom * 100),
+            rotation,
+        };
+    }
+
+    canSwitchImage(direction: 'next' | 'prev'): boolean {
+        const { imgSrc, currentIndex } = this.getStates();
+        const count = imgSrc.length;
+        if (count === 1 || count === 0) {
+            return false;
+        }
+        return Boolean(this.getProp('infinite') || (direction === 'next' ? currentIndex !== count - 1 : currentIndex !== 0));
+    }
+
+    switchImageChecked(direction: 'next' | 'prev'): void {
+        if (!this.canSwitchImage(direction)) {
+            throw new Error(direction === 'next' ? 'No next image available' : 'No previous image available');
+        }
+        this.handleSwitchImage(direction);
+    }
+
+    canClosePreview(): boolean {
+        const { closable, maskClosable, closeOnEsc } = this.getProps();
+        return closable !== false || maskClosable !== false || closeOnEsc !== false;
+    }
+
+    closePreviewChecked(e: any): void {
+        if (!this.canClosePreview()) {
+            throw new Error('Image preview cannot be closed');
+        }
+        this.handlePreviewClose(e);
+    }
+
     handleSwitchImage = (direction: string) => {
         const step = direction === "prev" ? -1 : 1;
         const { imgSrc, currentIndex: currentIndexInState } = this.getStates();

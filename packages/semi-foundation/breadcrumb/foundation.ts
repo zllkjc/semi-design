@@ -29,6 +29,38 @@ export default class BreadcrumbFoundation<P = Record<string, any>, S = Record<st
         }
     }
 
+    getSemanticState() {
+        return { collapsed: Boolean(this.getState('isCollapsed')) };
+    }
+
+    getSemanticRouteItems(routes: Array<Route>, activeIndex: number | undefined, getNameText: (name: any) => string | undefined) {
+        const gen = this.genRoutes(routes);
+        return gen.map((route: Route, index: number) => ({
+            index,
+            name: getNameText(route.name),
+            path: route.path,
+            href: route.href,
+            active: activeIndex !== undefined ? activeIndex === index : index === gen.length - 1,
+        }));
+    }
+
+    resolveRouteIndex(routes: Array<Route>, params: Record<string, any> | undefined, getNameText: (name: any) => string | undefined): number {
+        const gen = this.genRoutes(routes);
+        const idx =
+            typeof params?.index === 'number'
+                ? params.index
+                : gen.findIndex(
+                    (r: Route) =>
+                        r.path === params?.path ||
+                        r.href === params?.href ||
+                        getNameText(r.name) === (params?.name ?? params?.label)
+                );
+        if (idx < 0 || idx >= gen.length) {
+            throw new Error(`Breadcrumb item not found: ${JSON.stringify(params)}`);
+        }
+        return idx;
+    }
+
     genRoutes(routes: Array<Route>) {
         return routes.map(route => {
             if (typeof route !== 'object') {

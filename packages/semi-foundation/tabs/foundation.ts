@@ -1,5 +1,6 @@
 import BaseFoundation, { DefaultAdapter } from '../base/foundation';
 import { get, noop } from 'lodash';
+import { resolveOptionByTarget } from '../utils/command';
 
 export interface TabsAdapter<P = Record<string, any>, S = Record<string, any>> extends DefaultAdapter<P, S> {
     collectPane: () => void;
@@ -27,6 +28,38 @@ class TabsFoundation<P = Record<string, any>, S = Record<string, any>> extends B
         if (stateActiveKey !== activeKey) {
             this._adapter.notifyChange(activeKey);
         }
+    }
+
+    getSemanticState() {
+        return { activeKey: this.getState('activeKey') };
+    }
+
+    getSemanticItems(getLabelText: (tab: any) => string | undefined) {
+        const panes: any[] = this.getState('panes') || [];
+        return panes.map(pane => ({
+            key: pane.itemKey,
+            label: getLabelText(pane.tab) ?? String(pane.itemKey ?? ''),
+            ...(pane.disabled ? { disabled: true } : {}),
+        }));
+    }
+
+    setActiveTabByTarget(targetKey: unknown, getLabelText: (tab: any) => string | undefined, event?: any): void {
+        const key = String(targetKey ?? '');
+        const panes = this.getState('panes') || [];
+        const matched = resolveOptionByTarget(
+            panes,
+            key,
+            (pane: any) => pane.itemKey,
+            (pane: any) => getLabelText(pane.tab),
+            'tab'
+        );
+        if (!matched) {
+            throw new Error(`Tab "${key}" not found.`);
+        }
+        if ((matched as any).disabled) {
+            throw new Error(`Tab "${key}" is disabled.`);
+        }
+        this.handleTabClick((matched as any).itemKey, event);
     }
 
     handleTabClick(activeKey: string, event: any): void {

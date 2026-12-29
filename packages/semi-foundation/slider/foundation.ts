@@ -2,6 +2,7 @@ import BaseFoundation, { DefaultAdapter } from '../base/foundation';
 import touchEventPolyfill from '../utils/touchPolyfill';
 import warning from '../utils/warning';
 import { handlePrevent } from '../utils/a11y';
+import { assertNotDisabled } from '../utils/command';
 import { strings } from './constants';
 
 export interface Marks{
@@ -91,6 +92,7 @@ export interface SliderAdapter extends DefaultAdapter<SliderProps, SliderState>{
     updateDisabled: (disabled: SliderState['disabled']) => void;
     transNewPropsToState: <K extends keyof SliderState>(stateObj: Pick<SliderState, K>, callback?: () => void) => void;
     notifyChange: (callbackValue: number | number[]) => void;
+    notifyAfterChange?: (callbackValue: number | number[]) => void;
     notifyBlur: (e: any) => void;
     setDragging: (value: boolean[]) => void;
     updateCurrentValue: (value: SliderState['currentValue']) => void;
@@ -321,6 +323,83 @@ export default class SliderFoundation extends BaseFoundation<SliderAdapter> {
      *
      * @memberof SliderFoundation
      */
+    /**
+     * Clamps a numeric value to [min, max] and snaps it to step or nearest mark.
+     * Shared by pointer drag/click conversion and semantic setValue commands.
+     */
+    snapValue = (raw: number) => {
+        const props = this.getProps();
+        const states = this._adapter.getStates();
+        const min = states?.min ?? props.min ?? 0;
+        const max = states?.max ?? props.max ?? 100;
+        const { step, marks } = props;
+        const clamped = this._checkValidity(raw, min, max);
+        if (typeof step === 'number' && step > 0) {
+            return Math.min(max, min + Math.round((clamped - min) / step) * step);
+        }
+        if (step === null && marks) {
+            const markKeys = Object.keys(marks)
+                .map(Number)
+                .filter(n => Number.isFinite(n));
+            if (markKeys.length > 0) {
+                return markKeys.reduce((best, cur) =>
+                    Math.abs(cur - clamped) < Math.abs(best - clamped) ? cur : best
+                );
+            }
+        }
+        return clamped;
+    };
+
+    getSemanticState = () => {
+        const props = this.getProps();
+        const states = this._adapter.getStates();
+        const range = Boolean(props.range);
+        return {
+            value: states.currentValue,
+            min: props.min ?? 0,
+            max: props.max ?? 100,
+            step: props.step,
+            ...(range ? { range: true } : {}),
+        };
+    };
+
+    _commitValue = (output: number | number[], notifyAfter = false) => {
+        if (!this._isControlledComponent()) {
+            this._adapter.updateCurrentValue(output);
+        }
+        this._adapter.notifyChange(output);
+        if (notifyAfter) {
+            this._adapter.notifyAfterChange?.(output);
+        }
+    };
+
+    /**
+     * Semantic command to set slider value or range with min/max clamping,
+     * step/marks snapping, sorting, and controlled/uncontrolled notifications.
+     */
+    setValue = (rawInput: unknown) => {
+        assertNotDisabled(this.getProp('disabled') || this.getState('disabled'), 'Slider is disabled.');
+        const { range } = this.getProps();
+        let nextValue: number | number[];
+        if (range) {
+            if (!Array.isArray(rawInput) || rawInput.length !== 2) {
+                throw new Error('Range slider requires a 2-number array [min, max].');
+            }
+            const rawPair = [Number(rawInput[0]), Number(rawInput[1])];
+            if (rawPair.some(n => !Number.isFinite(n))) {
+                throw new Error('Slider range values must be finite numbers.');
+            }
+            nextValue = rawPair.map(this.snapValue).sort((a, b) => a - b);
+        } else {
+            const num = Number(rawInput);
+            if (!Number.isFinite(num)) {
+                throw new Error('Slider value must be a finite number.');
+            }
+            nextValue = this.snapValue(num);
+        }
+        this._commitValue(this.outPutValue(nextValue), true);
+    };
+
     transPosToValue = (mousePos: number, isMin: boolean) => {
         const pos = this.checkMeetMinMax(mousePos);
         const { min, max, currentValue } = this._adapter.getStates();
@@ -349,9 +428,9 @@ export default class SliderFoundation extends BaseFoundation<SliderAdapter> {
         } else {
             compareValue = currentValue;
         }
-        if (step > 0) {
-            // Find the nearest step point, counting steps from min. A value rounded past max is clamped to max
-            stepValue = Math.min(max, min + Math.round((stepValue - min) / step) * step);
+        if (step > 0 || (step === null && this.getProp('marks'))) {
+            // Find the nearest step point (or mark when step is null), clamped to [min, max].
+            stepValue = this.snapValue(stepValue);
         }
         if (range && stepValue !== compareValue) {
             return isMin ? [stepValue, currentValue[1]] : [currentValue[0], stepValue];
@@ -748,10 +827,7 @@ export default class SliderFoundation extends BaseFoundation<SliderAdapter> {
                 update = currentValue !== outputValue;
             }
             if (update) {
-                if (!this._isControlledComponent()) {
-                    this._adapter.updateCurrentValue(outputValue);
-                }
-                this._adapter.notifyChange(outputValue);
+                this._commitValue(outputValue, false);
             }
             handlePrevent(event);
         }

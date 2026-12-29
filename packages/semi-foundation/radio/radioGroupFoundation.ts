@@ -1,5 +1,12 @@
 import BaseFoundation, { DefaultAdapter } from '../base/foundation';
+import { assertNotDisabled, resolveOptionByTarget } from '../utils/command';
 import { RadioChangeEvent } from './radioInnerFoundation';
+
+export interface RadioGroupOptionItem {
+    value: unknown;
+    label: string;
+    disabled?: boolean
+}
 
 export interface RadioGroupAdapter extends DefaultAdapter {
     isInProps?: (name: string) => boolean;
@@ -27,6 +34,32 @@ export default class RadioGroupFoundation extends BaseFoundation<RadioGroupAdapt
             displayValue = defaultValue;
         }
         return displayValue;
+    }
+
+    getSemanticState() {
+        return { value: this.getState('value') };
+    }
+
+    selectOptionByTarget(
+        items: RadioGroupOptionItem[],
+        target: unknown,
+        createEvent: (value: unknown) => RadioChangeEvent
+    ) {
+        assertNotDisabled(this.getProp('disabled'), 'RadioGroup is disabled.');
+        const matched = resolveOptionByTarget(
+            items,
+            target,
+            item => item.value,
+            item => item.label,
+            'Radio option'
+        );
+        if (!matched) {
+            throw new Error(`Radio option "${String(target)}" not found.`);
+        }
+        if (matched.disabled) {
+            throw new Error('Selected radio option is disabled.');
+        }
+        this.handleChange(createEvent(matched.value));
     }
 
     handleChange(evt: any) {

@@ -2,6 +2,7 @@ import BaseFoundation, { DefaultAdapter } from '../base/foundation';
 import { isString, isNumber, isUndefined, isObject } from 'lodash';
 import warning from '../utils/warning';
 import KeyCode from '../utils/keyCode';
+import { assertNotDisabled, toSerializable } from '../utils/command';
 
 interface KeyboardAdapter<P = Record<string, any>, S = Record<string, any>> extends DefaultAdapter<P, S> {
     registerKeyDown: (callback: (event: any) => void) => void;
@@ -151,6 +152,57 @@ class AutoCompleteFoundation<P = Record<string, any>, S = Record<string, any>> e
             });
         }
         return options;
+    }
+
+    getSemanticState() {
+        const value = this.getProp('value');
+        return {
+            value: typeof value !== 'undefined' ? value : this.getState('inputValue'),
+            open: Boolean(this.getState('visible')),
+        };
+    }
+
+    getSemanticItems(getLabelText: (label: any) => string | undefined) {
+        const options: StateOptionItem[] = this.getState('options') || [];
+        return options
+            .filter(opt => opt.show !== false)
+            .map(opt => ({
+                value: toSerializable(opt.value),
+                label: getLabelText(opt.label) ?? String(opt.value ?? ''),
+                ...(opt.disabled ? { disabled: true } : {}),
+            }));
+    }
+
+    setInputOrSelect(
+        rawValue: unknown,
+        getLabelText: (label: any) => string | undefined,
+        onSelectOption: (option: StateOptionItem, index: number) => void
+    ) {
+        assertNotDisabled(this.getProp('disabled'), 'AutoComplete is disabled.');
+        const raw = String(rawValue ?? '');
+        const options: StateOptionItem[] = this.getState('options') || [];
+        const matchedIndex = options.findIndex(
+            opt => opt.show !== false && (String(opt.value) === raw || getLabelText(opt.label) === raw)
+        );
+        if (matchedIndex >= 0) {
+            const matched = options[matchedIndex];
+            if (matched.disabled) {
+                throw new Error(`Option "${raw}" is disabled.`);
+            }
+            onSelectOption(matched, matchedIndex);
+            return;
+        }
+        this.handleSearch(raw);
+    }
+
+    clearValue(onClear?: () => void) {
+        assertNotDisabled(this.getProp('disabled'), 'AutoComplete is disabled.');
+        this.handleSearch('');
+        if (onClear) {
+            onClear();
+        } else {
+            this._adapter.notifyClear();
+        }
     }
 
     handleSearch(inputValue: string): void {

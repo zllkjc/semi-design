@@ -9,6 +9,7 @@ import {
 import getSplitedArray from './utils/getSplitedArray';
 import isEnterPress from '../utils/isEnterPress';
 import arrayMove from '../utils/arrayMove';
+import { assertNotDisabled } from '../utils/command';
 
 export type TagInputChangeEvent = any;
 export type TagInputCursorEvent = any;
@@ -244,7 +245,7 @@ class TagInputFoundation extends BaseFoundation<TagInputAdapter> {
             this._onInputChange('', e);
         }
         // Prevent event propagate to TagInput outermost div
-        e.stopPropagation();
+        e?.stopPropagation?.();
     }
 
     handleTagClose(index: number) {
@@ -293,14 +294,99 @@ class TagInputFoundation extends BaseFoundation<TagInputAdapter> {
             e.preventDefault();
         }
     }
+    getSemanticState() {
+        const { tagsArray, inputValue } = this._adapter.getStates();
+        const { max } = this._adapter.getProps();
+        return {
+            value: tagsArray,
+            ...(inputValue ? { inputValue } : {}),
+            ...(typeof max === 'number' ? { max } : {}),
+        };
+    }
+
+    _validateTagMaxLength(tag: string) {
+        const { maxLength, onInputExceed } = this._adapter.getProps();
+        if (isNumber(maxLength) && tag.length > maxLength) {
+            isFunction(onInputExceed) && onInputExceed(tag);
+            throw new Error(`Tag "${tag}" exceeds maxLength (${maxLength}).`);
+        }
+    }
+
+    _commitTags(nextTags: string[], clearInput = false) {
+        if (!this._isControlledComponent()) {
+            this._adapter.setTagsArray(nextTags);
+            if (clearInput) {
+                this._adapter.setInputValue('');
+            }
+        }
+        this._adapter.notifyTagChange(nextTags);
+    }
+
+    /**
+     * Semantic command to append a single tag using shared disabled, maxLength,
+     * allowDuplicates, and max/onExceed rules.
+     */
+    addTag(rawValue: unknown) {
+        assertNotDisabled(this.getProp('disabled'), 'TagInput is disabled.');
+        const tag = String(rawValue ?? '').trim();
+        if (!tag) {
+            throw new Error('Tag value must not be empty.');
+        }
+        this._validateTagMaxLength(tag);
+        const { tagsArray } = this._adapter.getStates();
+        const { allowDuplicates, max, onExceed } = this._adapter.getProps();
+        if (allowDuplicates === false && tagsArray.includes(tag)) {
+            throw new Error(`Duplicate tag "${tag}" is not allowed.`);
+        }
+        const nextTags = [...tagsArray, tag];
+        if (isNumber(max) && nextTags.length > max) {
+            isFunction(onExceed) && onExceed(nextTags);
+            throw new Error(`Cannot add more than ${max} tag(s).`);
+        }
+        this._adapter.notifyTagAdd([tag]);
+        this._commitTags(nextTags, true);
+    }
+
+    removeTag(rawValue: unknown) {
+        assertNotDisabled(this.getProp('disabled'), 'TagInput is disabled.');
+        const target = String(rawValue ?? '');
+        const { tagsArray } = this._adapter.getStates();
+        const idx = tagsArray.indexOf(target);
+        if (idx < 0) {
+            throw new Error(`Tag "${target}" not found.`);
+        }
+        this.handleTagClose(idx);
+    }
+
+    setTags(values: unknown) {
+        assertNotDisabled(this.getProp('disabled'), 'TagInput is disabled.');
+        const { allowDuplicates, max, onExceed } = this._adapter.getProps();
+        const raw = Array.isArray(values) ? values.map(v => String(v).trim()).filter(Boolean) : [];
+        const nextTags: string[] = [];
+        for (const tag of raw) {
+            this._validateTagMaxLength(tag);
+            if (allowDuplicates === false && nextTags.includes(tag)) {
+                continue;
+            }
+            nextTags.push(tag);
+        }
+        if (isNumber(max) && nextTags.length > max) {
+            isFunction(onExceed) && onExceed(nextTags);
+            throw new Error(`Cannot set more than ${max} tag(s).`);
+        }
+        this._commitTags(nextTags, true);
+    }
+
+    clearTags(event?: any) {
+        assertNotDisabled(this.getProp('disabled'), 'TagInput is disabled.');
+        this.handleClearBtn(event);
+    }
+
     /**
      * handler of delete tag
      */
     _onRemove(newTagList: string[], removedTags: string, index: number) {
-        if (!this._isControlledComponent()) {
-            this._adapter.setTagsArray(newTagList);
-        }
-        this._adapter.notifyTagChange(newTagList);
+        this._commitTags(newTagList);
         this._adapter.notifyTagRemove(removedTags, index);
     }
 
@@ -308,10 +394,7 @@ class TagInputFoundation extends BaseFoundation<TagInputAdapter> {
      * handler of add tag
      */
     _onAdd(newTagList: string[], addTags: string[]) {
-        if (!this._isControlledComponent()) {
-            this._adapter.setTagsArray(newTagList);
-        }
-        this._adapter.notifyTagChange(newTagList);
+        this._commitTags(newTagList);
         this._adapter.notifyTagAdd(addTags);
     }
 

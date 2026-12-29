@@ -3,6 +3,7 @@ import keyCode from '../utils/keyCode';
 import { numbers } from './constants';
 import { toNumber, toString, get, isString } from 'lodash';
 import { minus as numberMinus, plus as numberPlus } from '../utils/number';
+import { assertNotDisabled } from '../utils/command';
 
 export interface InputNumberAdapter extends DefaultAdapter {
     setValue: (value: number | string, cb?: (...args: any[]) => void) => void;
@@ -185,6 +186,33 @@ class InputNumberFoundation extends BaseFoundation<InputNumberAdapter> {
      * @param {String} value
      * @param {*} event
      */
+    getSemanticState() {
+        const { number, value } = this.getStates();
+        const { min, max } = this.getProps();
+        return {
+            value: number ?? (value === '' ? null : value),
+            ...(min !== -Infinity && min !== undefined ? { min } : {}),
+            ...(max !== Infinity && max !== undefined ? { max } : {}),
+        };
+    }
+
+    isLocked(): boolean {
+        const { disabled, readonly, readOnly } = this.getProps();
+        return Boolean(disabled || readonly || readOnly);
+    }
+
+    commitValue(rawValue: unknown, createEvent?: (value: string) => any) {
+        assertNotDisabled(this.isLocked(), 'InputNumber is disabled or read-only.');
+        const nextStr = rawValue === null || rawValue === undefined ? '' : String(rawValue);
+        const evt = createEvent ? createEvent(nextStr) : { target: { value: nextStr }, currentTarget: { value: nextStr } };
+        this.handleInputChange(nextStr, evt);
+        this.handleInputBlur(evt);
+    }
+
+    clearValue(createEvent?: (value: string) => any) {
+        this.commitValue('', createEvent);
+    }
+
     handleInputChange(value: string, event: any) {
         // Check accuracy, adjust accuracy, adjust maximum and minimum values, call parser to parse the number
         const parsedNum = this.doParse(value, true, true, true);

@@ -4,6 +4,7 @@ import { ItemProps, ItemKey } from './itemFoundation';
 import { strings } from './constants';
 import { get, isEmpty } from 'lodash';
 import isNullOrUndefined from '../utils/isNullOrUndefined';
+import { resolveOptionByTarget } from '../utils/command';
 
 export interface ItemKey2ParentKeysMap {
     [key: string]: (string | number)[]
@@ -240,6 +241,47 @@ export default class NavigationFoundation<P = Record<string, any>, S = Record<st
             formattedItems.push(new NavItem(item));
         }
         return formattedItems;
+    }
+
+    getSemanticState() {
+        return {
+            selectedKeys: [...(this.getState('selectedKeys') || [])],
+            ...(this.getState('isCollapsed') ? { collapsed: true } : {}),
+        };
+    }
+
+    selectItemByTarget(
+        items: Array<{ key: ItemKey; label: string; disabled?: boolean }>,
+        target: unknown,
+        tryDomClick: (key: ItemKey) => boolean,
+        fallbackEvent?: any
+    ): void {
+        const matched = resolveOptionByTarget(
+            items,
+            target,
+            entry => entry.key,
+            entry => entry.label,
+            'Navigation item'
+        );
+        if (!matched) {
+            throw new Error(`Navigation item "${String(target)}" not found.`);
+        }
+        if (matched.disabled) {
+            throw new Error(`Navigation item "${matched.label}" is disabled.`);
+        }
+        if (tryDomClick(matched.key)) {
+            return;
+        }
+        if (!this._isControlledComponent('selectedKeys')) {
+            this._adapter.updateSelectedKeys([matched.key]);
+        }
+        this.handleSelect({
+            itemKey: matched.key,
+            selectedKeys: [matched.key],
+            selectedItems: [],
+            domEvent: fallbackEvent,
+            isOpen: false,
+        });
     }
 
     handleSelect(data: OnSelectData) {

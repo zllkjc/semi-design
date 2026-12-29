@@ -19,6 +19,7 @@ import type { MonthsGridFoundationProps } from './monthsGridFoundation';
 import type { WeekStartNumber } from './_utils/getMonthTable';
 import isValidTimeZone from './_utils/isValidTimeZone';
 import warning from '../utils/warning';
+import { assertNotDisabled } from '../utils/command';
 
 export type ValidateStatus = ArrayElement<typeof strings.STATUS>;
 export type InputSize = ArrayElement<typeof strings.SIZE_SET>;
@@ -515,6 +516,81 @@ export default class DatePickerFoundation extends BaseFoundation<DatePickerAdapt
      * @param {String} input The value of the input box after the change
      * @param {Event} e
      */
+    getSemanticState() {
+        const type = this.getProp('type') || 'date';
+        const { value, panelShow } = this.getStates();
+        const dates = Array.isArray(value) ? value : [];
+        const formatted = dates
+            .filter(d => d instanceof Date && !Number.isNaN(d.getTime()))
+            .map(d => d.toISOString());
+        return {
+            value: /range/i.test(type) || this.getProp('multiple') ? formatted : (formatted[0] ?? null),
+            open: Boolean(panelShow),
+            pickerType: type,
+        };
+    }
+
+    /**
+     * Semantic command to parse and apply a formatted or ISO date string while
+     * enforcing disabled and disabledDate rules.
+     */
+    setDateFromInput(rawValue: unknown, event?: any) {
+        assertNotDisabled(this.getProp('disabled'), 'DatePicker is disabled.');
+        const raw = String(rawValue ?? '').trim();
+        if (!raw) {
+            this.handleRangeInputClear(event);
+            return;
+        }
+        const type = this.getProp('type') || 'date';
+        const isMultiple = this._isMultiple();
+        const isRange = /range/i.test(type);
+        let normalizedInput = raw;
+        let parsed = isMultiple
+            ? this.parseMultipleInput(normalizedInput, ',', true)
+            : this.parseInput(normalizedInput);
+        if ((!parsed || parsed.length === 0) && !isMultiple && !isRange) {
+            if (/^\d{4}-\d{2}-\d{2}(?:[T\s].*)?$/.test(raw)) {
+                const isoDate = new Date(raw);
+                if (!Number.isNaN(isoDate.getTime())) {
+                    const formatToken = this.getProp('format') || getDefaultFormatTokenByType(type);
+                    const formatted = this.localeFormat(isoDate, formatToken);
+                    if (typeof formatted === 'string' && formatted.length > 0) {
+                        normalizedInput = formatted;
+                        parsed = this.parseInput(normalizedInput);
+                    }
+                }
+            }
+        }
+        if (!parsed || parsed.length === 0) {
+            throw new Error(`Invalid date value: "${raw}".`);
+        }
+        if (this._someDateDisabled(parsed, parsed)) {
+            throw new Error(`Date "${raw}" is disabled.`);
+        }
+        this.handleInputChange(normalizedInput, event);
+        if (this.getState('panelShow')) {
+            this.closePanel();
+        }
+    }
+
+    clearDate(event?: any) {
+        assertNotDisabled(this.getProp('disabled'), 'DatePicker is disabled.');
+        this.handleRangeInputClear(event);
+    }
+
+    openPanelSafe() {
+        assertNotDisabled(this.getProp('disabled'), 'DatePicker is disabled.');
+        if (!this.getState('panelShow')) {
+            this.open();
+        }
+    }
+
+    closePanelSafe() {
+        if (this.getState('panelShow')) {
+            this.closePanel();
+        }
+    }
+
     handleInputChange(input: string, e: any) {
         const result = this._isMultiple() ? this.parseMultipleInput(input) : this.parseInput(input);
         const { value: stateValue } = this.getStates();

@@ -2,6 +2,7 @@ import BaseFoundation, { DefaultAdapter } from '../base/foundation';
 import isElement from '../utils/isElement';
 import { slice, find, findIndex } from 'lodash';
 import { append, prepend } from '../utils/dom';
+import { resolveOptionByTarget, toSerializable } from '../utils/command';
 
 export interface Item {
     [x: string]: any;
@@ -22,6 +23,53 @@ export interface ScrollItemAdapter<P = Record<string, any>, S = Record<string, a
 
 export default class ItemFoundation<P = Record<string, any>, S = Record<string, any>, I = Item> extends BaseFoundation<ScrollItemAdapter<P, S, I>, P, S> {
     _cachedSelectedNode: HTMLElement = null;
+
+    getSemanticState() {
+        const list: Array<I & Item> = this.getProps().list || [];
+        const selectedIndex = this.getProps().selectedIndex ?? 0;
+        return {
+            selectedIndex,
+            selectedValue: list[selectedIndex] ? toSerializable(list[selectedIndex].value) : null,
+            count: list.length,
+        };
+    }
+
+    getSemanticItems() {
+        const list: Array<I & Item> = this.getProps().list || [];
+        const selectedIndex = this.getProps().selectedIndex;
+        return list.map((item, index) => ({
+            index,
+            value: toSerializable(item.value),
+            text: item.text ?? String(item.value ?? ''),
+            disabled: Boolean(item.disabled),
+            selected: index === selectedIndex,
+        }));
+    }
+
+    selectItemByParams(params?: Record<string, any>): I {
+        const list: Array<I & Item> = this.getProps().list || [];
+        let targetItem: (I & Item) | undefined;
+        if (typeof params?.index === 'number') {
+            targetItem = list[params.index];
+        } else {
+            const target = params?.value ?? params?.text;
+            targetItem = resolveOptionByTarget(
+                list,
+                target,
+                item => item.value,
+                item => (item.text != null ? String(item.text) : undefined),
+                'ScrollList item'
+            );
+        }
+        if (!targetItem) {
+            throw new Error(`ScrollList item not found: ${JSON.stringify(params)}`);
+        }
+        if (targetItem.disabled) {
+            throw new Error('ScrollList item is disabled');
+        }
+        this._adapter.notifySelectItem(targetItem);
+        return targetItem;
+    }
 
     selectIndex(index: number, listWrapper: HTMLElement) {
         const { type, list } = this.getProps();
