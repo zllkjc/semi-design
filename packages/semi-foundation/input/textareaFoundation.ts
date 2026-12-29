@@ -8,6 +8,7 @@ import {
 import calculateNodeHeight from './util/calculateNodeHeight';
 import getSizingData from './util/getSizingData';
 import truncateValue from './util/truncateValue';
+import { assertNotDisabled } from '../utils/command';
 
 export interface TextAreaDefaultAdapter {
     notifyChange: noopFunction;
@@ -79,12 +80,10 @@ export default class TextAreaFoundation extends BaseFoundation<TextAreaAdapter> 
     }
 
     _changeValue = (value: any, e: any) => {
-        if (this._isControlledComponent()) {
-            this._adapter.notifyChange(value, e);
-        } else {
+        if (!this._isControlledComponent()) {
             this._adapter.setValue(value);
-            this._adapter.notifyChange(value, e);
         }
+        this._adapter.notifyChange(value, e);
     }
 
     getNextValue = (value: any) => {
@@ -210,10 +209,7 @@ export default class TextAreaFoundation extends BaseFoundation<TextAreaAdapter> 
             // For details, see https://github.com/DouyinFE/semi-design/issues/2005
             realValue = this.handleVisibleMaxLength(value);
             if (realValue !== value) {
-                if (!this._isControlledComponent()) {
-                    this._adapter.setValue(realValue);
-                }
-                this._adapter.notifyChange(realValue, e);
+                this._changeValue(realValue, e);
             }
         }
         this._adapter.toggleFocusing(false);
@@ -271,10 +267,39 @@ export default class TextAreaFoundation extends BaseFoundation<TextAreaAdapter> 
         this._adapter.toggleHovering(false);
     }
 
+    getSemanticState() {
+        const value = this.getState('value');
+        return { value: value === null || value === undefined ? '' : String(value) };
+    }
+
+    isLocked(): boolean {
+        const { disabled, readonly, readOnly } = this._adapter.getProps();
+        return Boolean(disabled || readonly || readOnly);
+    }
+
+    _applyTextCommand(nextValue: string, checkMaxLength: boolean, createEvent?: (value: string) => any) {
+        const { maxLength, getValueLength } = this._adapter.getProps();
+        assertNotDisabled(this.isLocked(), 'TextArea is disabled or read-only.');
+        if (checkMaxLength && typeof maxLength === 'number' && !isFunction(getValueLength) && nextValue.length > maxLength) {
+            throw new Error(`TextArea value exceeds maxLength (${maxLength}).`);
+        }
+        const evt = createEvent ? createEvent(nextValue) : { target: { value: nextValue }, currentTarget: { value: nextValue } };
+        this.handleChange(nextValue, evt);
+    }
+
+    setTextValue(rawValue: unknown, createEvent?: (value: string) => any) {
+        const nextValue = rawValue === undefined || rawValue === null ? '' : String(rawValue);
+        this._applyTextCommand(nextValue, true, createEvent);
+    }
+
+    clearTextValue(createEvent?: (value: string) => any) {
+        this._applyTextCommand('', false, createEvent);
+    }
+
     isAllowClear() {
         const { value, isFocus, isHover } = this._adapter.getStates();
-        const { showClear, disabled, readonly, readOnly } = this._adapter.getProps();
-        const allowClear = value && showClear && !disabled && (isFocus || isHover) && !readonly && !readOnly;
+        const { showClear } = this._adapter.getProps();
+        const allowClear = value && showClear && !this.isLocked() && (isFocus || isHover);
         return allowClear;
     }
 
@@ -284,14 +309,8 @@ export default class TextAreaFoundation extends BaseFoundation<TextAreaAdapter> 
             return;
         }
         const { isFocus } = this.getStates();
-        if (this._isControlledComponent('value')) {
-            this._adapter.setState({
-                isFocus: false,
-            });
-        } else {
-            this._adapter.setState({
-                isFocus: false,
-            });
+        this._adapter.setState({ isFocus: false });
+        if (!this._isControlledComponent('value')) {
             this._adapter.setValue('');
         }
         if (isFocus) {
@@ -307,9 +326,8 @@ export default class TextAreaFoundation extends BaseFoundation<TextAreaAdapter> 
      * @param {Event} e
      */
     handleClick(e: any) {
-        const { disabled, readonly, readOnly } = this._adapter.getProps();
         const { isFocus } = this._adapter.getStates();
-        if (disabled || readonly || readOnly || isFocus) {
+        if (this.isLocked() || isFocus) {
             return;
         }
         // do not handle bubbling up events
@@ -324,9 +342,8 @@ export default class TextAreaFoundation extends BaseFoundation<TextAreaAdapter> 
      * @param {Event} e
      */
     handleCounterClick(e: any) {
-        const { disabled, readonly, readOnly } = this._adapter.getProps();
         const { isFocus } = this._adapter.getStates();
-        if (disabled || readonly || readOnly || isFocus) {
+        if (this.isLocked() || isFocus) {
             return;
         }
         this._adapter.focusInput();

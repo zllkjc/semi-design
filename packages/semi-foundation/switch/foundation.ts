@@ -1,5 +1,6 @@
 import BaseFoundation, { DefaultAdapter } from '../base/foundation';
 import warning from '../utils/warning';
+import { assertNotDisabled } from '../utils/command';
 
 export interface SwitchAdapter<P = Record<string, any>, S = Record<string, any>> extends DefaultAdapter<P, S> {
     setNativeControlChecked: (nativeControlChecked: boolean | undefined) => void;
@@ -27,15 +28,42 @@ export default class SwitchFoundation<P = Record<string, any>, S = Record<string
         this._adapter.setNativeControlDisabled(disabled);
     }
 
-    handleChange(checked: boolean, e: any): void {
-        const propChecked = this.getProps().checked;
-        const isControlledComponent = typeof propChecked !== 'undefined';
-        if (isControlledComponent) {
-            this._adapter.notifyChange(checked, e);
-        } else {
-            this._adapter.setNativeControlChecked(checked);
-            this._adapter.notifyChange(checked, e);
+    isUnavailable(): boolean {
+        return Boolean(
+            this.getState('nativeControlDisabled') ||
+            this.getProp('disabled') ||
+            this.getProp('loading')
+        );
+    }
+
+    getSemanticState() {
+        return { checked: Boolean(this.getState('nativeControlChecked')) };
+    }
+
+    _commitChecked(next: boolean, createEvent?: (checked: boolean) => any): void {
+        const evt = createEvent ? createEvent(next) : { target: { checked: next }, currentTarget: { checked: next } };
+        this.handleChange(next, evt);
+    }
+
+    toggle(createEvent?: (checked: boolean) => any): void {
+        assertNotDisabled(this.isUnavailable(), 'Switch is disabled or loading.');
+        this._commitChecked(!this.getState('nativeControlChecked'), createEvent);
+    }
+
+    setCheckedValue(checked: unknown, createEvent?: (checked: boolean) => any): void {
+        assertNotDisabled(this.isUnavailable(), 'Switch is disabled or loading.');
+        const next = Boolean(checked);
+        if (next === Boolean(this.getState('nativeControlChecked'))) {
+            return;
         }
+        this._commitChecked(next, createEvent);
+    }
+
+    handleChange(checked: boolean, e: any): void {
+        if (typeof this.getProps().checked === 'undefined') {
+            this._adapter.setNativeControlChecked(checked);
+        }
+        this._adapter.notifyChange(checked, e);
     }
 
     handleFocusVisible = (event: any) => {

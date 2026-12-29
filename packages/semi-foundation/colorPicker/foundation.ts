@@ -113,6 +113,24 @@ class ColorPickerFoundation extends BaseFoundation<ColorPickerAdapter<ColorPicke
         return value || currentColor;
     }
 
+    getSemanticState() {
+        const currentColor = this.getCurrentColor();
+        return { hex: currentColor?.hex, rgba: currentColor?.rgba };
+    }
+
+    setColorValue(rawValue: unknown, parseColor: (raw: string) => ColorValue): void {
+        const raw = String(rawValue ?? '').trim();
+        if (!raw) {
+            throw new Error('ColorPicker setColor requires a non-empty color string');
+        }
+        const parsed = parseColor(raw);
+        if (this.getProp('alpha')) {
+            this.handleChange(parsed.rgba, 'rgba');
+        } else {
+            this.handleChange(parsed.hex, 'hex');
+        }
+    }
+
     handleChange = (color: HsvaColor|RgbaColor|string, format: 'hex'|'rgba'|'hsva') => {
         let currentColor;
 

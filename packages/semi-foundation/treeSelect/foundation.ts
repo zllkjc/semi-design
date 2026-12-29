@@ -25,6 +25,7 @@ import {
 import { Motion } from '../utils/type';
 import isEnterPress from '../utils/isEnterPress';
 import { ESC_KEY } from '../utils/keyCode';
+import { assertNotDisabled, resolveOptionByTarget, toSerializable } from '../utils/command';
 
 /* Here ValidateStatus is the same as ValidateStatus in baseComponent */
 export type ValidateStatus = 'error' | 'warning' | 'default';
@@ -673,6 +674,98 @@ export default class TreeSelectFoundation<P = Record<string, any>, S = Record<st
             filteredShownKeys,
         });
         this._adapter.rePositionDropdown();
+    }
+
+    getSemanticState() {
+        const { multiple, checkRelation } = this.getProps();
+        const { selectedKeys, checkedKeys, realCheckedKeys, keyEntities, isOpen } = this.getStates();
+        if (multiple) {
+            const keys: string[] = Array.from(checkRelation === 'related' ? checkedKeys : realCheckedKeys);
+            return {
+                value: keys.map(k => toSerializable(keyEntities[k]?.data?.value ?? k)),
+                keys,
+                open: Boolean(isOpen),
+                multiple: true,
+            };
+        }
+        const selectedKey = selectedKeys[0];
+        return {
+            value: selectedKey != null ? toSerializable(keyEntities[selectedKey]?.data?.value ?? selectedKey) : null,
+            key: selectedKey ?? null,
+            open: Boolean(isOpen),
+            multiple: false,
+        };
+    }
+
+    getSemanticItems(getLabelText: (label: any) => string | undefined) {
+        const { keyEntities, expandedKeys, disabledKeys } = this.getStates();
+        return Object.values(keyEntities || {}).map((entity: any) => ({
+            key: entity.key,
+            value: toSerializable(entity.data?.value),
+            label: getLabelText(entity.data?.label),
+            disabled: Boolean(disabledKeys?.has(entity.key) || entity.data?.disabled),
+            expanded: expandedKeys ? expandedKeys.has(entity.key) : false,
+        }));
+    }
+
+    resolveEntity(target: unknown, getLabelText: (label: any) => string | undefined): BasicKeyEntity {
+        const keyEntities = this.getState('keyEntities') || {};
+        if (typeof target === 'string' && Object.prototype.hasOwnProperty.call(keyEntities, target)) {
+            return keyEntities[target];
+        }
+        const entities = Object.values(keyEntities) as BasicKeyEntity[];
+        const matched = resolveOptionByTarget(
+            entities,
+            target,
+            item => item.data?.value,
+            item => getLabelText(item.data?.label),
+            'TreeSelect option'
+        );
+        if (!matched) {
+            throw new Error(`TreeSelect option not found: ${String(target)}`);
+        }
+        return matched;
+    }
+
+    _resolveEnabledNodePayload(target: unknown, getLabelText: (label: any) => string | undefined, includeChecked: boolean): BasicTreeNodeProps {
+        assertNotDisabled(this._isDisabled(), 'TreeSelect is disabled');
+        const entity = this.resolveEntity(target, getLabelText);
+        const { disabledKeys, checkedKeys, realCheckedKeys } = this.getStates();
+        if (disabledKeys?.has(entity.key) || entity.data?.disabled) {
+            throw new Error(`TreeSelect option is disabled: ${String(target)}`);
+        }
+        const currentSet = this.getProp('checkRelation') === 'related' ? checkedKeys : realCheckedKeys;
+        return {
+            ...entity.data,
+            eventKey: entity.key,
+            pos: entity.pos,
+            data: entity.data,
+            ...(includeChecked ? { checked: Boolean(currentSet?.has(entity.key)) } : {}),
+        };
+    }
+
+    toggleOptionByTarget(target: unknown, getLabelText: (label: any) => string | undefined, event?: any) {
+        const payload = this._resolveEnabledNodePayload(target, getLabelText, true);
+        this.handleNodeSelect(event, payload);
+    }
+
+    selectOptionByTarget(target: unknown, getLabelText: (label: any) => string | undefined, event?: any) {
+        const payload = this._resolveEnabledNodePayload(target, getLabelText, false);
+        this.handleNodeSelect(event, payload);
+    }
+
+    clearSelection(event?: any) {
+        assertNotDisabled(this._isDisabled(), 'TreeSelect is disabled');
+        this.handleClear(event);
+    }
+
+    openDropdown() {
+        assertNotDisabled(this._isDisabled(), 'TreeSelect is disabled');
+        this.open();
+    }
+
+    closeDropdown(event?: any) {
+        this.close(event);
     }
 
     handleNodeSelect(e: any, treeNode: BasicTreeNodeProps) {

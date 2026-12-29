@@ -39,6 +39,31 @@ class CarouselFoundation<P = Record<string, any>, S = Record<string, any>> exten
         }
     }
 
+    getSemanticState() {
+        return {
+            activeIndex: this.getState('activeIndex'),
+            count: this._adapter.getChildren().length,
+        };
+    }
+
+    getSemanticItems(getText: (child: any) => string | undefined) {
+        const activeIndex = this.getState('activeIndex');
+        return this._adapter.getChildren().map((child, index) => ({
+            index,
+            active: index === activeIndex,
+            text: getText(child),
+        }));
+    }
+
+    goToChecked(rawIndex: unknown): void {
+        const index = Number(rawIndex);
+        const total = this._adapter.getChildren().length;
+        if (!Number.isFinite(index) || index < 0 || index >= total) {
+            throw new Error(`Carousel index out of range: ${String(rawIndex)}`);
+        }
+        this.goTo(index);
+    }
+
     goTo(activeIndex: number): void {
         const { activeIndex: stateActiveIndex } = this.getStates();
         const targetIndex = this.getValidIndex(activeIndex);

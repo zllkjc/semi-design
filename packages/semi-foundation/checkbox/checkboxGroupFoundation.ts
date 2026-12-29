@@ -1,6 +1,13 @@
 import BaseFoundation, { DefaultAdapter } from '../base/foundation';
 import warning from '../utils/warning';
+import { assertNotDisabled, resolveOptionByTarget } from '../utils/command';
 import { BasicCheckboxEvent } from './checkboxFoundation';
+
+export interface CheckboxGroupOptionItem {
+    value: unknown;
+    label: string;
+    disabled?: boolean
+}
 
 export interface CheckboxGroupAdapter extends DefaultAdapter{
     updateGroupValue: (value: any[]) => void;
@@ -30,6 +37,55 @@ class CheckboxGroupFoundation extends BaseFoundation<CheckboxGroupAdapter> {
         this._adapter.notifyChange(value);
     }
 
+    getSemanticState() {
+        const val = this.getState('value');
+        return { value: Array.isArray(val) ? [...val] : [] };
+    }
+
+    _commitValue(newValue: any[]) {
+        if (!('value' in this.getProps())) {
+            this._adapter.updateGroupValue(newValue);
+        }
+        this.notifyChange(newValue);
+    }
+
+    /**
+     * Semantic command to replace checked values while preventing disabled option
+     * additions or unchecking pre-selected disabled options.
+     */
+    setSelectedValues(items: CheckboxGroupOptionItem[], targets: unknown) {
+        assertNotDisabled(this.getProp('disabled'), 'CheckboxGroup is disabled.');
+        if (!Array.isArray(targets)) {
+            throw new Error('value must be an array.');
+        }
+        const currentValues = Array.isArray(this.getState('value')) ? this.getState('value') : [];
+        const nextValues: unknown[] = [];
+        for (const target of targets) {
+            const matched = resolveOptionByTarget(
+                items,
+                target,
+                item => item.value,
+                item => item.label,
+                'Checkbox option'
+            );
+            if (!matched) {
+                throw new Error(`Checkbox option "${String(target)}" not found.`);
+            }
+            if (matched.disabled && !currentValues.includes(matched.value)) {
+                throw new Error(`Checkbox option "${matched.label}" is disabled.`);
+            }
+            if (!nextValues.includes(matched.value)) {
+                nextValues.push(matched.value);
+            }
+        }
+        for (const item of items) {
+            if (item.disabled && currentValues.includes(item.value) && !nextValues.includes(item.value)) {
+                throw new Error(`Checkbox option "${item.label}" is disabled and cannot be unchecked.`);
+            }
+        }
+        this._commitValue(nextValues);
+    }
+
     handleChange(evt: BasicCheckboxEvent) {
         const prevValue: any[] = this.getState('value');
         let newValue = [];
@@ -40,16 +96,7 @@ class CheckboxGroupFoundation extends BaseFoundation<CheckboxGroupAdapter> {
             newValue = prevValue.filter((itm, idx) => itm !== evt.target.value);
         }
 
-        const isControlledMode = 'value' in this.getProps();
-
-        if (isControlledMode) {
-            // Controlled mode only needs to notify
-            this.notifyChange(newValue);
-        } else {
-            // In uncontrolled mode, update the value in the state, and then notify
-            this._adapter.updateGroupValue(newValue);
-            this.notifyChange(newValue);
-        }
+        this._commitValue(newValue);
     }
 
     getFormatName() {

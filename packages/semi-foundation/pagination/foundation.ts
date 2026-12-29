@@ -1,4 +1,5 @@
 import BaseFoundation, { DefaultAdapter } from '../base/foundation';
+import { assertNotDisabled } from '../utils/command';
 import { numbers } from './constants';
 
 export interface PaginationAdapter<P = Record<string, any>, S = Record<string, any>> extends DefaultAdapter<P, S> {
@@ -68,6 +69,40 @@ class PaginationFoundation<P = Record<string, any>, S = Record<string, any>> ext
         if (prevIsDisabled !== currentPrevDisabled || nextIsDisabled !== currentNextDisabled) {
             this._adapter.setDisabled(prevIsDisabled, nextIsDisabled);
         }
+    }
+
+    getSemanticState() {
+        const { currentPage, pageSize, total } = this.getStates();
+        return {
+            currentPage,
+            pageSize,
+            total,
+            totalPages: pageSize > 0 ? Math.ceil(total / pageSize) : 0,
+        };
+    }
+
+    setPage(rawPage: unknown) {
+        assertNotDisabled(this.getProp('disabled'), 'Pagination is disabled.');
+        const page = Number(rawPage);
+        const { total, pageSize } = this.getStates();
+        const totalPages = Math.max(1, Math.ceil(total / (pageSize || 1)));
+        if (!Number.isInteger(page) || page < 1 || page > totalPages) {
+            throw new Error(`Invalid page ${String(rawPage)} (expected 1..${totalPages}).`);
+        }
+        this.goPage(page);
+    }
+
+    setPageSize(rawPageSize: unknown) {
+        assertNotDisabled(this.getProp('disabled'), 'Pagination is disabled.');
+        const nextSize = Number(rawPageSize);
+        if (!Number.isInteger(nextSize) || nextSize <= 0) {
+            throw new Error(`Invalid pageSize ${String(rawPageSize)}.`);
+        }
+        const allowedSizes = this.getProp('pageSizeOpts');
+        if (Array.isArray(allowedSizes) && allowedSizes.length > 0 && !allowedSizes.includes(nextSize)) {
+            throw new Error(`Invalid pageSize ${String(rawPageSize)} (allowed: ${allowedSizes.join(', ')}).`);
+        }
+        this.changePageSize(nextSize);
     }
 
     goPage(targetPageIndex: number | '...') {

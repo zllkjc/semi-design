@@ -1,5 +1,6 @@
 import BaseFoundation, { DefaultAdapter } from '../base/foundation';
 import { Motion } from '../utils/type';
+import { resolveOptionByTarget } from '../utils/command';
 
 export type ArgsType<T> = T extends (...args: infer A) => any ? A : never;
 
@@ -53,6 +54,32 @@ export default class CollapseFoundation extends BaseFoundation<CollapseAdapter> 
         }
         return [];
         // this._adapter.initActiveSet(activeKeyList);
+    }
+
+    getSemanticState() {
+        return { activeKeys: Array.from(this.getState('activeSet') || []) };
+    }
+
+    togglePanelByTarget(
+        items: Array<{ key: string; label: string; disabled?: boolean }>,
+        rawKey: unknown,
+        event?: any
+    ) {
+        const targetKey = String(rawKey ?? '');
+        const matched = resolveOptionByTarget(
+            items,
+            targetKey,
+            item => item.key,
+            item => item.label,
+            'Collapse panel'
+        );
+        if (!matched) {
+            throw new Error(`Collapse panel "${targetKey}" not found.`);
+        }
+        if (matched.disabled) {
+            throw new Error(`Collapse panel "${targetKey}" is disabled.`);
+        }
+        this.handleChange(matched.key, event);
     }
 
     handleChange(newKey: string, e: any) {

@@ -4,6 +4,7 @@ import { noop, set, isNumber, isString, isFunction } from 'lodash';
 
 import { ENTER_KEY } from './../utils/keyCode';
 import truncateValue from './util/truncateValue';
+import { assertNotDisabled } from '../utils/command';
 
 export interface InputDefaultAdapter {
     notifyChange: noopFunction;
@@ -81,18 +82,10 @@ class InputFoundation extends BaseFoundation<InputAdapter> {
     }
 
     changeInput = (value: any, e: any) => {
-        if (this._isControlledComponent()) {
-            /**
-             * If it is a controlled component, directly notify the caller of the modified value.
-             * Truncate the input value from the input box if the input value exceeds the maximum length limit.
-             *  Even in controlled components, characters that exceed the length limit cannot be entered through the input box.
-             */
-            this._adapter.notifyChange(value, e);
-        } else {
+        if (!this._isControlledComponent()) {
             this._adapter.setValue(value);
-            this._adapter.notifyChange(value, e);
-            // this.checkAllowClear(value);
         }
+        this._adapter.notifyChange(value, e);
     }
 
     handleCompositionStart = (e) => {
@@ -182,16 +175,10 @@ class InputFoundation extends BaseFoundation<InputAdapter> {
         let eventObj = e;
         const value = '';
         // let input = this._adapter.getInput();
-        if (this._isControlledComponent('value')) {
-            this._adapter.setState({
-                isFocus: false,
-            });
-        } else {
-            this._adapter.setState({
-                value: '',
-                isFocus: false,
-            });
-        }
+        const nextState: Record<string, any> = this._isControlledComponent('value')
+            ? { isFocus: false }
+            : { value: '', isFocus: false };
+        this._adapter.setState(nextState);
 
         if (!eventObj || typeof eventObj !== 'object') {
             eventObj = {};
@@ -292,10 +279,42 @@ class InputFoundation extends BaseFoundation<InputAdapter> {
         }
     }
 
+    getSemanticState() {
+        const value = this.getState('value');
+        return { value: value === null || value === undefined ? '' : String(value) };
+    }
+
+    isLocked(): boolean {
+        const { disabled, readonly, readOnly } = this._adapter.getProps();
+        return Boolean(disabled || readonly || readOnly);
+    }
+
+    _applyTextCommand(nextValue: string, checkMaxLength: boolean, createEvent?: (value: string) => any) {
+        const { type, maxLength, getValueLength } = this._adapter.getProps();
+        if (type === 'hidden') {
+            throw new Error('Hidden input cannot be modified.');
+        }
+        assertNotDisabled(this.isLocked(), 'Input is disabled or read-only.');
+        if (checkMaxLength && typeof maxLength === 'number' && !isFunction(getValueLength) && nextValue.length > maxLength) {
+            throw new Error(`Input value exceeds maxLength (${maxLength}).`);
+        }
+        const evt = createEvent ? createEvent(nextValue) : { target: { value: nextValue }, currentTarget: { value: nextValue } };
+        this.handleChange(nextValue, evt);
+    }
+
+    setTextValue(rawValue: unknown, createEvent?: (value: string) => any) {
+        const nextValue = rawValue === undefined || rawValue === null ? '' : String(rawValue);
+        this._applyTextCommand(nextValue, true, createEvent);
+    }
+
+    clearTextValue(createEvent?: (value: string) => any) {
+        this._applyTextCommand('', false, createEvent);
+    }
+
     isAllowClear() {
         const { value, isFocus, isHovering } = this._adapter.getStates();
-        const { showClear, disabled, readonly, readOnly, showClearIgnoreDisabled } = this._adapter.getProps();
-        const allowClear = value && showClear && (!(disabled || readonly || readOnly) || showClearIgnoreDisabled) && (isFocus || isHovering);
+        const { showClear, showClearIgnoreDisabled } = this._adapter.getProps();
+        const allowClear = value && showClear && (!this.isLocked() || showClearIgnoreDisabled) && (isFocus || isHovering);
         return allowClear;
     }
 

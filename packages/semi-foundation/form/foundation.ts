@@ -3,6 +3,7 @@ import * as ObjectUtil from '../utils/object';
 import isPromise from '../utils/isPromise';
 import { getUuidv4 } from '../utils/uuid';
 import { isValid, copyFieldPath } from './utils';
+import { assertNotDisabled } from '../utils/command';
 import { isUndefined, isFunction, toPath } from 'lodash';
 import scrollIntoView, { Options as ScrollIntoViewOptions } from 'scroll-into-view-if-needed';
 
@@ -415,6 +416,47 @@ export default class FormFoundation extends BaseFoundation<BaseFormAdapter> {
             targetFields = this.fields;
         }
         return targetFields;
+    }
+
+    getSemanticState() {
+        const liveState = this.getFormState(false);
+        const rawErrors = liveState?.errors || {};
+        const errorCount = Object.values(rawErrors).filter(v => v !== undefined && v !== null && v !== '').length;
+        return {
+            fieldCount: Object.keys(liveState?.values || {}).length,
+            errorCount,
+        };
+    }
+
+    /**
+     * Semantic submit command that enforces disabled state, optional native HTML
+     * constraint validation, async field/form validation, and submit callbacks.
+     */
+    async submitValidated(submitEvent?: any, checkNativeValidity?: () => boolean): Promise<void> {
+        const props = this.getProps();
+        assertNotDisabled(props.disabled, 'Form is disabled');
+        if (!props.noValidate && checkNativeValidity && !checkNativeValidity()) {
+            throw new Error('Form native constraint validation failed.');
+        }
+        let resolvedValues: any;
+        try {
+            resolvedValues = await this.validate();
+        } catch (errors) {
+            const currentState = this.getFormState(true);
+            props.onSubmitFail?.(this._adapter.cloneDeep(errors), currentState.values, submitEvent);
+            const errorCount = errors && typeof errors === 'object' ? Object.keys(errors).length : 0;
+            throw new Error(
+                errorCount > 0
+                    ? `Form validation failed (${errorCount} field${errorCount > 1 ? 's' : ''} invalid).`
+                    : 'Form validation failed.'
+            );
+        }
+        await props.onSubmit?.(this._adapter.cloneDeep(resolvedValues), submitEvent);
+    }
+
+    resetForm(): void {
+        assertNotDisabled(this.getProps().disabled, 'Form is disabled');
+        this.reset();
     }
 
     // Reset the entire form, reset all fields and remove validation results

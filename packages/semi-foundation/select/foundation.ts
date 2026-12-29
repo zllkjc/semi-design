@@ -6,6 +6,7 @@ import isNullOrUndefined from '../utils/isNullOrUndefined';
 import { BasicOptionProps } from './optionFoundation';
 import isEnterPress from '../utils/isEnterPress';
 import { handlePrevent } from '../utils/a11y';
+import { assertNotDisabled, resolveOptionByTarget, toSerializable } from '../utils/command';
 import { strings } from './constants';
 
 export interface SelectAdapter<P = Record<string, any>, S = Record<string, any>> extends DefaultAdapter<P, S> {
@@ -528,23 +529,13 @@ export default class SelectFoundation extends BaseFoundation<SelectAdapter> {
         if (selections.has(label)) {
             this._notifyDeselect(value, { value, label, ...rest });
             selections.delete(label);
-        } else if (maxLimit && selections.size >= maxLimit) {
-            this._adapter.notifyMaxLimit({ value, label, ...omit(rest, '_scrollIndex') });
+        } else if (this._checkMaxLimit(maxLimit, selections.size, { value, label, ...rest })) {
             return;
         } else {
             this._notifySelect(value, { value, label, ...rest });
             selections.set(label, { value, label, ...rest });
         }
-        if (this._isControlledComponent()) {
-            // Controlled components, directly notified
-            this._notifyChange(selections);
-            if (this._isFilterable()) {
-                if (autoClearSearchValue) {
-                    this.clearInput(event);
-                }
-                this.focusInput();
-            }
-        } else {
+        if (!this._isControlledComponent()) {
             // Uncontrolled components, update ui
             this._adapter.updateSelection(selections);
             this.updateOverflowItemCount(selections.size);
@@ -564,25 +555,36 @@ export default class SelectFoundation extends BaseFoundation<SelectAdapter> {
             }
             this.updateOptionsActiveStatus(selections, options);
             this._notifyChange(selections);
+        } else {
+            // Controlled components, directly notified
+            this._notifyChange(selections);
+            if (this._isFilterable()) {
+                if (autoClearSearchValue) {
+                    this.clearInput(event);
+                }
+                this.focusInput();
+            }
+        }
+    }
+
+    _clearSelectionCore(notifyFirst: boolean) {
+        const selections = new Map();
+        if (notifyFirst) {
+            this._notifyChange(selections);
+            this._applyUncontrolledSelections(selections);
+        } else {
+            this._applyUncontrolledSelections(selections);
+            this._notifyChange(selections);
+        }
+        this._adapter.notifyClear();
+        // when call manually by ref method
+        if (this.getState('isOpen')) {
+            this._adapter.rePositionDropdown();
         }
     }
 
     clearSelected() {
-        const selections = new Map();
-        if (this._isControlledComponent()) {
-            this._notifyChange(selections);
-            this._adapter.notifyClear();
-        } else {
-            this._adapter.updateSelection(selections);
-            this.updateOptionsActiveStatus(selections);
-            this._notifyChange(selections);
-            this._adapter.notifyClear();
-        }
-        // when call manually by ref method
-        const { isOpen } = this.getStates();
-        if (isOpen) {
-            this._adapter.rePositionDropdown();
-        }
+        this._clearSelectionCore(false);
     }
 
     // Update the selected item in the drop-down box
@@ -608,19 +610,13 @@ export default class SelectFoundation extends BaseFoundation<SelectAdapter> {
     removeTag(item: BasicOptionProps) {
         const selections = this._adapter.getSelections();
         selections.delete(item.label);
-
-        if (this._isControlledComponent()) {
-            this._notifyDeselect(item.value, item);
-            this._notifyChange(selections);
-        } else {
-            this._notifyDeselect(item.value, item);
-            this._adapter.updateSelection(selections);
-            this.updateOverflowItemCount(selections.size);
-            this.updateOptionsActiveStatus(selections);
+        this._notifyDeselect(item.value, item);
+        this._applyUncontrolledSelections(selections, true);
+        if (!this._isControlledComponent()) {
             // Repostion drop-down layer, because the selection may have changed the number of rows, resulting in a height change
             this._adapter.rePositionDropdown();
-            this._notifyChange(selections);
         }
+        this._notifyChange(selections);
     }
 
 
@@ -1095,11 +1091,184 @@ export default class SelectFoundation extends BaseFoundation<SelectAdapter> {
         this._adapter.notifyMouseLeave(e);
     }
 
-    handleClearClick(e?: MouseEvent) {
+    /**
+     * Checks max selection limit and notifies onExceed when adding past max.
+     */
+    _checkMaxLimit(maxLimit: number | undefined, currentSize: number, candidate: BasicOptionProps): boolean {
+        if (maxLimit && currentSize >= maxLimit) {
+            this._adapter.notifyMaxLimit(omit(candidate, '_scrollIndex'));
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Resolves an option from non-dynamic candidates by exact value first, then unique label.
+     */
+    resolveOption(target: unknown, getLabelText: (label: any) => string | undefined): BasicOptionProps | undefined {
+        const options: BasicOptionProps[] = (this.getState('options') || []).filter(
+            (opt: BasicOptionProps) => !opt._inputCreateOnly
+        );
+        return resolveOptionByTarget(
+            options,
+            target,
+            opt => opt.value,
+            opt => getLabelText(opt.label),
+            'Option'
+        );
+    }
+
+    _applyUncontrolledSelections(selections: Map<any, any>, updateOverflow = false) {
+        if (!this._isControlledComponent()) {
+            this._adapter.updateSelection(selections);
+            if (updateOverflow) {
+                this.updateOverflowItemCount(selections.size);
+            }
+            this.updateOptionsActiveStatus(selections);
+        }
+    }
+
+    /**
+     * Semantic command to replace the current selection while enforcing disabled,
+     * pre-selected disabled removal, allowCreate, and max/onExceed rules.
+     */
+    setSelectedValues(inputValue: unknown, getLabelText: (label: any) => string | undefined) {
+        assertNotDisabled(this._isDisabled(), 'Select is disabled.');
+        const isMultiple = this._isMultiple();
+        const { allowCreate, max } = this.getProps();
+        const targets = isMultiple ? (Array.isArray(inputValue) ? inputValue : [inputValue]) : [inputValue];
+        const maxLimit = isMultiple && typeof max === 'number' ? max : undefined;
+        const nextSelections = new Map<any, any>();
+        const prevSelections = new Map<any, any>(this.getState('selections'));
+        const liveOptions: BasicOptionProps[] = this.getState('options') || [];
+
+        for (const target of targets) {
+            if (target === null || target === undefined) {
+                continue;
+            }
+            const matched = this.resolveOption(target, getLabelText);
+            let candidate: BasicOptionProps;
+            if (matched) {
+                const alreadySelected = Boolean(isMultiple && prevSelections.has(matched.label));
+                if (matched.disabled && !alreadySelected) {
+                    throw new Error(`Option "${String(target)}" is disabled.`);
+                }
+                candidate = { ...matched };
+            } else if (allowCreate) {
+                candidate = { value: target as any, label: String(target), _inputCreateOnly: true };
+            } else {
+                throw new Error(`Option "${String(target)}" not found.`);
+            }
+            if (
+                maxLimit !== undefined &&
+                !nextSelections.has(candidate.label) &&
+                this._checkMaxLimit(maxLimit, nextSelections.size, candidate)
+            ) {
+                throw new Error(`Cannot select more than ${maxLimit} option(s).`);
+            }
+            nextSelections.set(candidate.label, candidate);
+        }
+
+        if (!isMultiple) {
+            const selected = Array.from(nextSelections.values())[0];
+            if (!selected) {
+                throw new Error('Select value is required.');
+            }
+            if (selected._inputCreateOnly) {
+                this._adapter.notifyCreate(selected);
+            }
+            this._notifySelect(selected.value, selected);
+            // Notify before updating uncontrolled state so React 16 unbatched setState does not erase the diff.
+            this._notifyChange(nextSelections);
+            this._applyUncontrolledSelections(nextSelections);
+            if (this.getState('isOpen')) {
+                this.close();
+            }
+            return;
+        }
+
+        // Reject removing already-selected disabled options (their tags are not closable by humans).
+        for (const [labelKey, prevOpt] of prevSelections.entries()) {
+            if (!nextSelections.has(labelKey)) {
+                const liveOption = liveOptions.find(opt => opt.value === prevOpt.value || opt.label === labelKey);
+                if (prevOpt.disabled || liveOption?.disabled) {
+                    throw new Error(`Option "${String(prevOpt.value ?? labelKey)}" is disabled and cannot be removed.`);
+                }
+            }
+        }
+        for (const [labelKey, prevOpt] of prevSelections.entries()) {
+            if (!nextSelections.has(labelKey)) {
+                this._notifyDeselect(prevOpt.value, prevOpt);
+            }
+        }
+        for (const [labelKey, nextOpt] of nextSelections.entries()) {
+            if (!prevSelections.has(labelKey)) {
+                if (nextOpt._inputCreateOnly) {
+                    this._adapter.notifyCreate(nextOpt);
+                }
+                this._notifySelect(nextOpt.value, nextOpt);
+            }
+        }
+        // Notify before updating uncontrolled state so React 16 unbatched setState does not erase the diff.
+        this._notifyChange(nextSelections);
+        this._applyUncontrolledSelections(nextSelections, true);
+    }
+
+    getSemanticState() {
+        const selections: Map<any, any> = this.getState('selections') || new Map();
+        const { multiple, max } = this.getProps();
+        const values = Array.from(selections.values()).map(item => toSerializable(item?.value));
+        return {
+            value: multiple ? values : (values[0] ?? null),
+            open: Boolean(this.getState('isOpen')),
+            ...(multiple ? { multiple: true } : {}),
+            ...(multiple && typeof max === 'number' ? { max } : {}),
+        };
+    }
+
+    getSemanticItems(getLabelText: (label: any) => string | undefined) {
+        const options: BasicOptionProps[] = this.getState('options') || [];
+        return options
+            .filter(opt => !opt._inputCreateOnly)
+            .map(opt => ({
+                value: toSerializable(opt.value),
+                label: getLabelText(opt.label) ?? String(opt.value ?? ''),
+                ...(opt.disabled ? { disabled: true } : {}),
+            }));
+    }
+
+    _clearTriggerSearchInput(event?: any) {
         const { filter, searchPosition } = this.getProps();
         if (filter && searchPosition === strings.SEARCH_POSITION_TRIGGER) {
-            this.clearInput(e);
+            this.clearInput(event);
         }
+    }
+
+    /**
+     * Semantic command to clear the current selection and trigger-side search input.
+     */
+    clearSelection(event?: any) {
+        assertNotDisabled(this._isDisabled(), 'Select is disabled.');
+        this._clearTriggerSearchInput(event);
+        // Notify before updating uncontrolled state so React 16 unbatched setState does not erase the diff.
+        this._clearSelectionCore(true);
+    }
+
+    openDropdown() {
+        assertNotDisabled(this._isDisabled(), 'Select is disabled.');
+        if (!this.getState('isOpen')) {
+            this.open();
+        }
+    }
+
+    closeDropdown() {
+        if (this.getState('isOpen')) {
+            this.close();
+        }
+    }
+
+    handleClearClick(e?: MouseEvent) {
+        this._clearTriggerSearchInput(e);
         // after click showClear button, the select need to be focused
         // but don't open dropdown to avoid focus state confusion
         this.focus(undefined, false);

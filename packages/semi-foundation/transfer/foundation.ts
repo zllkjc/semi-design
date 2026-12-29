@@ -4,6 +4,7 @@ import { BasicValue as BasicTreeValue } from '../tree/foundation';
 import { strings } from './constants';
 import { _generateGroupedData, _generateTreeData } from './transferUtils';
 import arrayMove from '../utils/arrayMove';
+import { assertNotDisabled, resolveOptionByTarget, toSerializable } from '../utils/command';
 
 export interface BasicDataItem {
     [x: string]: any;
@@ -107,6 +108,95 @@ export default class TransferFoundation<P = Record<string, any>, S = Record<stri
         this._adapter.updateSearchResult(searchResult);
     }
 
+    getSemanticState() {
+        const { selectedItems, data } = this.getStates();
+        const { values } = this.getValuesAndItemsFromMap(selectedItems);
+        return {
+            selectedValues: toSerializable(values),
+            selectedKeys: Array.from(selectedItems.keys()),
+            totalCount: data.length,
+        };
+    }
+
+    getSemanticItems(getLabelText: (label: any) => string | undefined) {
+        const { data, selectedItems } = this.getStates();
+        return (data || []).map((item: BasicResolvedDataItem) => ({
+            key: item.key,
+            value: toSerializable(item.value),
+            label: getLabelText(item.label),
+            selected: selectedItems.has(item.key),
+            disabled: Boolean(item.disabled),
+        }));
+    }
+
+    _commitSelected(nextSelectedItems: DataItemMap) {
+        if (!this._isControlledComponent()) {
+            this._adapter.updateSelected(nextSelectedItems);
+        }
+        this._notifyChange(nextSelectedItems);
+    }
+
+    resolveItem(target: unknown, getLabelText: (label: any) => string | undefined): BasicResolvedDataItem {
+        const data: BasicResolvedDataItem[] = this.getState('data') || [];
+        const byKey = data.find(d => d.key === target);
+        if (byKey) {
+            return byKey;
+        }
+        const matched = resolveOptionByTarget(
+            data,
+            target,
+            d => d.value,
+            d => getLabelText(d.label),
+            'Transfer item'
+        );
+        if (!matched) {
+            throw new Error(`Transfer item not found: ${String(target)}`);
+        }
+        return matched;
+    }
+
+    selectOrDeselectItems(targets: unknown[], selected: boolean, getLabelText: (label: any) => string | undefined) {
+        assertNotDisabled(this.getProp('disabled'), 'Transfer is disabled');
+        for (const target of targets) {
+            const item = this.resolveItem(target, getLabelText);
+            if (item.disabled) {
+                throw new Error(`Transfer item is disabled: ${String(target)}`);
+            }
+            const currentlySelected = this.getState('selectedItems').has(item.key);
+            if (currentlySelected !== selected) {
+                this.handleSelectOrRemove(item);
+            }
+        }
+    }
+
+    setSelectedTargets(targets: unknown[], getLabelText: (label: any) => string | undefined) {
+        assertNotDisabled(this.getProp('disabled'), 'Transfer is disabled');
+        const selectedItems: DataItemMap = this.getState('selectedItems');
+        const resolvedItems = targets.map(target => this.resolveItem(target, getLabelText));
+        const desiredKeys = new Set(resolvedItems.map(item => item.key));
+        for (const item of resolvedItems) {
+            if (item.disabled && !selectedItems.has(item.key)) {
+                throw new Error(`Transfer item is disabled: ${String(item.key)}`);
+            }
+        }
+        for (const [key, item] of selectedItems.entries()) {
+            if (item.disabled && !desiredKeys.has(key)) {
+                throw new Error(`Transfer item is disabled: ${String(key)}`);
+            }
+        }
+        this.handleSelect(resolvedItems.map(item => item.value));
+    }
+
+    selectAllAvailable() {
+        assertNotDisabled(this.getProp('disabled'), 'Transfer is disabled');
+        this.handleAll(true);
+    }
+
+    clearSelection() {
+        assertNotDisabled(this.getProp('disabled'), 'Transfer is disabled');
+        this.handleClear();
+    }
+
     // Select or cancel all unhidden items
     handleAll(wantAllChecked: boolean) {
         const { disabled, type } = this.getProps();
@@ -146,10 +236,7 @@ export default class TransferFoundation<P = Record<string, any>, S = Record<stri
             default:
                 break;
         }
-        if (!this._isControlledComponent()) {
-            this._adapter.updateSelected(newSelectedItems);
-        }
-        this._notifyChange(newSelectedItems);
+        this._commitSelected(newSelectedItems);
     }
 
     handleClear() {
@@ -165,10 +252,7 @@ export default class TransferFoundation<P = Record<string, any>, S = Record<stri
                 newSelectedItems.delete(item.key);
             }
         });
-        if (!this._isControlledComponent()) {
-            this._adapter.updateSelected(newSelectedItems);
-        }
-        this._notifyChange(newSelectedItems);
+        this._commitSelected(newSelectedItems);
     }
 
     handleSelectOrRemove(item: BasicResolvedDataItem) {
@@ -185,10 +269,7 @@ export default class TransferFoundation<P = Record<string, any>, S = Record<stri
             selectedItems.set(item.key, item);
             this._adapter.notifySelect(changedItem);
         }
-        if (!this._isControlledComponent()) {
-            this._adapter.updateSelected(selectedItems);
-        }
-        this._notifyChange(selectedItems);
+        this._commitSelected(selectedItems);
     }
 
     handleSelect(values: BasicTreeValue) {
@@ -228,10 +309,7 @@ export default class TransferFoundation<P = Record<string, any>, S = Record<stri
             return;
         });
 
-        if (!this._isControlledComponent()) {
-            this._adapter.updateSelected(nextSelectedItemsMap);
-        }
-        this._notifyChange(nextSelectedItemsMap);
+        this._commitSelected(nextSelectedItemsMap);
     }
 
     getValuesAndItemsFromMap(selectedItems: DataItemMap) {
