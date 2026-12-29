@@ -30,6 +30,8 @@ import { TimePickerProps } from '../timePicker/TimePicker';
 import { ScrollItemProps } from '../scrollList/scrollItem';
 import { InsetInputValue, InsetInputChangeProps } from '@douyinfe/semi-foundation/datePicker/inputFoundation';
 import { getDefaultPropsFromGlobalConfig } from "../_utils";
+import { AgentComponent } from '@ui-connect/core';
+import { act, buildAgentMeta, createSyntheticAgentEvent } from '../_utils/agent';
 
 export interface DatePickerProps extends DatePickerFoundationProps {
     'aria-describedby'?: React.AriaAttributes['aria-describedby'];
@@ -919,8 +921,24 @@ export default class DatePicker extends BaseComponent<DatePickerProps, DatePicke
         const inner = this.renderInner(pick(this.props, innerPropKeys));
         const wrappedInner = this.wrapPopover(inner);
 
-        return <div {...outerProps}>
-            {wrappedInner}
-        </div>;
+        return (
+            <div {...outerProps}>
+                {wrappedInner}
+                <AgentComponent getAdapter={this.getAgentAdapter} />
+            </div>
+        );
     }
+
+    getAgentAdapter = () => ({
+        type: 'date-picker',
+        getElement: () => ({ root: this.triggerElRef.current, overlay: this.panelRef.current }),
+        getMeta: () => buildAgentMeta(this.props, { insetLabel: this.props.insetLabel, placeholder: this.props.placeholder, disabled: this.props.disabled }),
+        getState: () => this.foundation.getSemanticState(),
+        actions: {
+            setValue: act('Set date value using a formatted date string or ISO date string', input => this.foundation.setDateFromInput(input.value, createSyntheticAgentEvent()), { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] }),
+            clear: act('Clear the selected date', () => this.foundation.clearDate(createSyntheticAgentEvent())),
+            open: act('Open the date picker panel', () => this.foundation.openPanelSafe()),
+            close: act('Close the date picker panel', () => this.foundation.closePanelSafe()),
+        },
+    });
 }

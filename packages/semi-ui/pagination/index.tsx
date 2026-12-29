@@ -24,6 +24,8 @@ import InputNumber from '../inputNumber/index';
 import BaseComponent from '../_base/baseComponent';
 import Popover from '../popover/index';
 import { Position } from '../tooltip';
+import { AgentComponent } from '@ui-connect/core';
+import { act } from '../_utils/agent';
 
 const prefixCls = cssClasses.PREFIX;
 const { Option } = Select;
@@ -159,6 +161,7 @@ export default class Pagination extends BaseComponent<PaginationProps, Paginatio
     }
 
     context: ContextValue;
+    rootRef = React.createRef<HTMLElement>();
 
     get adapter(): PaginationAdapter<PaginationProps, PaginationState> {
         return {
@@ -309,7 +312,7 @@ export default class Pagination extends BaseComponent<PaginationProps, Paginatio
             </Option>
         ));
         return (
-            <li className={switchCls}>
+            <li className={switchCls} data-agent-ignore="true">
                 <Select
                     aria-label="Page size selector"
                     disabled={disabled}
@@ -342,7 +345,7 @@ export default class Pagination extends BaseComponent<PaginationProps, Paginatio
         });
 
         return (
-            <Container className={quickJumpCls}>
+            <Container className={quickJumpCls} data-agent-ignore="true">
                 <span>{locale.jumpTo}</span>
                 <InputNumber
                     value={quickJumpPage}
@@ -489,7 +492,7 @@ export default class Pagination extends BaseComponent<PaginationProps, Paginatio
         const content = (<div className={pageCls}>{currentPage}/{totalPageNum} </div>);
 
         return (
-            <div className={paginationCls} style={style} {...this.getDataAttr(rest)}>
+            <div ref={this.rootRef as React.RefObject<HTMLDivElement>} className={paginationCls} style={style} {...this.getDataAttr(rest)}>
                 {this.renderPrevBtn()}
                 {
                     (hoverShowPageSelect && !disabled) ? this.renderSmallPageSelect(content) : content
@@ -514,7 +517,7 @@ export default class Pagination extends BaseComponent<PaginationProps, Paginatio
         const totalToken = locale.total.replace('${total}', totalNum.toString());
 
         return (
-            <ul className={paginationCls} style={style} {...this.getDataAttr(rest)}>
+            <ul ref={this.rootRef as React.RefObject<HTMLUListElement>} className={paginationCls} style={style} {...this.getDataAttr(rest)}>
                 {showTotal ? (
                     <li className={showTotalCls}>
                         {totalToken}
@@ -535,10 +538,24 @@ export default class Pagination extends BaseComponent<PaginationProps, Paginatio
             <LocaleConsumer componentName="Pagination">
                 {
                     (locale: PaginationLocale) => (
-                        size === 'small' ? this.renderSmallPage(locale) : this.renderDefaultPage(locale)
+                        <>
+                            {size === 'small' ? this.renderSmallPage(locale) : this.renderDefaultPage(locale)}
+                            <AgentComponent getAdapter={this.getAgentAdapter} />
+                        </>
                     )
                 }
             </LocaleConsumer>
         );
     }
+
+    getAgentAdapter = () => ({
+        type: 'pagination',
+        getElement: () => this.rootRef.current,
+        getMeta: () => ({ disabled: Boolean(this.props.disabled) }),
+        getState: () => this.foundation.getSemanticState(),
+        actions: {
+            setPage: act('Navigate to a 1-based page number', input => this.foundation.setPage(input.page), { type: 'object', properties: { page: { type: 'number' } }, required: ['page'] }),
+            ...(this.props.showSizeChanger ? { setPageSize: act('Change number of items per page', input => this.foundation.setPageSize(input.pageSize), { type: 'object', properties: { pageSize: { type: 'number' } }, required: ['pageSize'] }) } : {}),
+        },
+    });
 }

@@ -8,6 +8,8 @@ import PropTypes from 'prop-types';
 import { noop } from '@douyinfe/semi-foundation/utils/function';
 import Item from './item';
 import Tooltip from '../tooltip';
+import { AgentComponent } from '@ui-connect/core';
+import { act, buildAgentMeta } from '../_utils/agent';
 import RatingFoundation, { RatingAdapter } from '@douyinfe/semi-foundation/rating/foundation';
 
 import '@douyinfe/semi-foundation/rating/rating.scss';
@@ -324,28 +326,41 @@ export default class Rating extends BaseComponent<RatingProps, RatingState> {
             className
         );
         return (
-            // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
-            <ul 
-                role="radiogroup"
-                aria-label={ariaLabel}
-                aria-labelledby={this.props['aria-labelledby']}
-                aria-describedby={this.props['aria-describedby']}
-                aria-required={this.props['aria-required']}
-                aria-invalid={this.props['aria-invalid']}
-                aria-errormessage={this.props['aria-errormessage']}
-                className={listCls}
-                style={style}
-                onMouseLeave={disabled ? noop : this.onMouseLeave}
-                tabIndex={disabled ? -1 : tabIndex}
-                onFocus={disabled ? noop : this.onFocus}
-                onBlur={disabled ? noop : this.onBlur}
-                onKeyDown={disabled ? noop : this.onKeyDown}
-                ref={this.saveRate as any}
-                id={id}
-                {...this.getDataAttr(rest)}
-            >
-                {itemList}
-            </ul>
+            <>
+                {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+                <ul
+                    role="radiogroup"
+                    aria-label={ariaLabel}
+                    aria-labelledby={this.props['aria-labelledby']}
+                    aria-describedby={this.props['aria-describedby']}
+                    aria-required={this.props['aria-required']}
+                    aria-invalid={this.props['aria-invalid']}
+                    aria-errormessage={this.props['aria-errormessage']}
+                    className={listCls}
+                    style={style}
+                    onMouseLeave={disabled ? noop : this.onMouseLeave}
+                    tabIndex={disabled ? -1 : tabIndex}
+                    onFocus={disabled ? noop : this.onFocus}
+                    onBlur={disabled ? noop : this.onBlur}
+                    onKeyDown={disabled ? noop : this.onKeyDown}
+                    ref={this.saveRate as any}
+                    id={id}
+                    {...this.getDataAttr(rest)}
+                >
+                    {itemList}
+                </ul>
+                <AgentComponent getAdapter={this.getAgentAdapter} />
+            </>
         );
     }
+
+    getAgentAdapter = () => ({
+        type: 'rating',
+        getElement: () => this.rate,
+        getMeta: () => buildAgentMeta(this.props, { disabled: this.props.disabled }),
+        getState: () => this.foundation.getSemanticState(),
+        actions: {
+            setValue: act('Set rating score between 0 and count', input => this.foundation.setScore(input.value), { type: 'object', properties: { value: { type: 'number', minimum: 0 } }, required: ['value'] }),
+        },
+    });
 }

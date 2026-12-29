@@ -10,6 +10,8 @@ import { FormStateContext, FormApiContext, FormUpdaterContext } from './context'
 import { isEmptyChildren } from '../_base/reactUtils';
 import Row from '../grid/row';
 import { cloneDeep, getDefaultPropsFromGlobalConfig } from '../_utils/index';
+import { AgentComponent } from '@ui-connect/core';
+import { act, buildAgentMeta, createSyntheticAgentEvent } from '../_utils/agent';
 import Slot from './slot';
 import Section from './section';
 import Label from './label';
@@ -134,9 +136,11 @@ class Form<Values extends Record<string, any> = any> extends BaseComponent<BaseF
     static useForm = useForm;
 
     formApi: FormApi<Values>;
+    formRef: React.RefObject<HTMLFormElement>;
 
     constructor(props: BaseFormProps<Values>) {
         super(props);
+        this.formRef = React.createRef<HTMLFormElement>();
         this.state = {
             formId: '',
         };
@@ -335,6 +339,7 @@ class Form<Values extends Record<string, any> = any> extends BaseComponent<BaseF
 
         const formContent = (
             <form
+                ref={this.formRef}
                 style={style}
                 {...rest}
                 onReset={this.reset}
@@ -344,6 +349,7 @@ class Form<Values extends Record<string, any> = any> extends BaseComponent<BaseF
                 x-form-id={id ? id : formId}
             >
                 {this.content}
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </form>
         );
         const withRowForm = <Row>{formContent}</Row>;
@@ -357,6 +363,20 @@ class Form<Values extends Record<string, any> = any> extends BaseComponent<BaseF
             </FormUpdaterContext.Provider>
         );
     }
+
+    getAgentAdapter = () => ({
+        type: 'form',
+        getElement: () => this.formRef.current,
+        getMeta: () => buildAgentMeta(this.props, { label: this.props['aria-label'] || this.props.id, disabled: this.props.disabled }),
+        getState: () => this.foundation.getSemanticState(),
+        actions: {
+            submit: act('Submit the form', () => {
+                const el = this.formRef.current;
+                return this.foundation.submitValidated(createSyntheticAgentEvent(el) as React.FormEvent<HTMLFormElement>, () => (el?.reportValidity ? el.reportValidity() : el?.checkValidity ? el.checkValidity() : true));
+            }),
+            reset: act('Reset form fields', () => this.foundation.resetForm()),
+        },
+    });
 }
 
 export default Form;

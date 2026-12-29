@@ -19,6 +19,8 @@ import Tag from '../tag';
 import Input from '../input';
 import Popover, { PopoverProps } from '../popover';
 import Paragraph from '../typography/paragraph';
+import { AgentComponent } from '@ui-connect/core';
+import { act, buildAgentMeta, createSyntheticAgentEvent } from '../_utils/agent';
 import { IconClear, IconHandle } from '@douyinfe/semi-icons';
 import { ShowTooltip } from '../typography';
 import { RenderItemProps, Sortable } from '../_sortable';
@@ -73,7 +75,12 @@ export interface TagInputProps {
     value?: string[];
     autoFocus?: boolean;
     'aria-label'?: string;
-    preventScroll?: boolean
+    'aria-labelledby'?: React.AriaAttributes['aria-labelledby'];
+    'aria-errormessage'?: React.AriaAttributes['aria-errormessage'];
+    'aria-describedby'?: React.AriaAttributes['aria-describedby'];
+    'aria-invalid'?: React.AriaAttributes['aria-invalid'];
+    preventScroll?: boolean;
+    'data-agent-ignore'?: string
 }
 
 export interface TagInputState {
@@ -689,7 +696,10 @@ class TagInput extends BaseComponent<TagInputProps, TagInputState> {
                 className={tagInputCls}
                 aria-disabled={disabled}
                 aria-label={this.props['aria-label']}
-                aria-invalid={validateStatus === 'error'}
+                aria-labelledby={this.props['aria-labelledby']}
+                aria-errormessage={this.props['aria-errormessage']}
+                aria-describedby={this.props['aria-describedby']}
+                aria-invalid={this.props['aria-invalid'] ?? validateStatus === 'error'}
                 onMouseEnter={e => {
                     this.handleInputMouseEnter(e);
                 }}
@@ -706,6 +716,7 @@ class TagInput extends BaseComponent<TagInputProps, TagInputState> {
                     {this.renderTags()}
                     <span ref={this.inputMirrorRef} className={`${prefixCls}-wrapper-inputMirror`} />
                     <Input
+                        data-agent-ignore="true"
                         aria-label={this.props['aria-label'] || 'input value'}
                         ref={this.inputRef as any}
                         className={inputCls}
@@ -732,9 +743,23 @@ class TagInput extends BaseComponent<TagInputProps, TagInputState> {
                 </div>
                 {this.renderClearBtn()}
                 {this.renderSuffix()}
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
     }
+
+    getAgentAdapter = () => ({
+        type: 'tag-input',
+        getElement: () => this.tagInputRef.current,
+        getMeta: () => buildAgentMeta(this.props, { insetLabel: this.props.insetLabel, disabled: this.props.disabled }),
+        getState: () => this.foundation.getSemanticState(),
+        actions: {
+            addTag: act('Add a tag string', input => this.foundation.addTag(input.value), { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] }),
+            removeTag: act('Remove a tag by its text value', input => this.foundation.removeTag(input.value), { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] }),
+            setValue: act('Replace all tags with the given string array', input => this.foundation.setTags(input.values), { type: 'object', properties: { values: { type: 'array', items: { type: 'string' } } }, required: ['values'] }),
+            clear: act('Clear all tags', () => this.foundation.clearTags(createSyntheticAgentEvent(this.tagInputRef.current))),
+        },
+    });
 }
 
 export default TagInput;

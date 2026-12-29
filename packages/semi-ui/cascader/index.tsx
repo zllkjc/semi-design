@@ -29,6 +29,8 @@ import Trigger from '../trigger';
 import Tag from '../tag';
 import TagInput from '../tagInput';
 import { getDefaultPropsFromGlobalConfig, isSemiIcon } from '../_utils';
+import { AgentComponent } from '@ui-connect/core';
+import { act, buildAgentMeta, createSyntheticAgentEvent, extractAgentText } from '../_utils/agent';
 import { Position } from '../tooltip/index';
 
 export type { CascaderType, ShowNextType, KeyMapProps } from '@douyinfe/semi-foundation/cascader/foundation';
@@ -612,6 +614,7 @@ class Cascader extends BaseComponent<CascaderProps, CascaderState> {
                         className={tagCls}
                         closable
                         onClose={this.handleTagClose}
+                        data-agent-ignore="true"
                     >
                         {keyEntities[nodeKey].data[displayProp]}
                     </Tag>
@@ -649,6 +652,7 @@ class Cascader extends BaseComponent<CascaderProps, CascaderState> {
                 onRemove={this.onRemoveInTagInput}
                 placeholder={inputPlaceHolder}
                 expandRestTagsOnClick={false}
+                data-agent-ignore="true"
             />
         );
     }
@@ -678,7 +682,7 @@ class Cascader extends BaseComponent<CascaderProps, CascaderState> {
         return (
             <div className={wrappercls}>
                 <span className={spanCls}>{displayText ? displayText : inputPlaceHolder}</span>
-                {showInput && <Input ref={this.inputRef as any} size={size} {...inputProps} />}
+                {showInput && <Input ref={this.inputRef as any} size={size} {...inputProps} data-agent-ignore="true" />}
             </div>
         );
     }
@@ -1084,6 +1088,7 @@ class Cascader extends BaseComponent<CascaderProps, CascaderState> {
                 {...this.getDataAttr(this.props)}
             >
                 {inner}
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
     };
@@ -1127,6 +1132,22 @@ class Cascader extends BaseComponent<CascaderProps, CascaderState> {
             </Popover>
         );
     }
+
+    getAgentAdapter = () => ({
+        type: 'cascader',
+        getElement: () => ({ root: this.triggerRef.current, overlay: this.optionContainerEl.current }),
+        getMeta: () => buildAgentMeta(this.props, { insetLabel: this.props.insetLabel, placeholder: this.props.placeholder, disabled: this.props.disabled }),
+        getState: () => this.foundation.getSemanticState(extractAgentText),
+        getItems: () => this.foundation.getSemanticItems(extractAgentText),
+        actions: {
+            ...(this.props.multiple
+                ? { toggle: act('Toggle a single cascader option by key, value, value path array, or display path', p => this.foundation.toggleOptionByTarget(p?.value ?? p?.key ?? p?.path, extractAgentText, getKeyByValuePath)) }
+                : { setValue: act('Select a single cascader option by key, value, value path array, or display path', p => this.foundation.selectOptionByTarget(p?.value ?? p?.key ?? p?.path, extractAgentText, createSyntheticAgentEvent(this.triggerRef.current), getKeyByValuePath)) }),
+            clear: act('Clear selected value', () => this.foundation.clearSelection()),
+            open: act('Open cascader dropdown', () => this.foundation.openDropdown()),
+            close: act('Close cascader dropdown', () => this.foundation.closeDropdown()),
+        },
+    });
 }
 
 export default Cascader;

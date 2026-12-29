@@ -13,6 +13,8 @@ import PreviewImage from "./previewImage";
 import PreviewInnerFoundation, { PreviewInnerAdapter, RatioType } from "@douyinfe/semi-foundation/image/previewInnerFoundation";
 import { PreviewContext, PreviewContextProps } from "./previewContext";
 import { getScrollbarWidth } from "../_utils";
+import { AgentComponent } from "@ui-connect/core";
+import { act, createSyntheticAgentEvent, extractAgentText } from "../_utils/agent";
 import ReactDOM from "react-dom";
 
 const prefixCls = cssClasses.PREFIX;
@@ -354,6 +356,18 @@ export default class PreviewInner extends BaseComponent<PreviewInnerProps, Previ
         this.imageWrapRef = ref;
     };
 
+    getAgentAdapter = () => ({
+        type: 'image-preview',
+        getElement: () => this.imageWrapRef as unknown as HTMLElement | null,
+        getMeta: () => ({ label: extractAgentText(this.props.previewTitle) || 'Image preview', modal: true }),
+        getState: () => this.foundation.getSemanticState(),
+        actions: {
+            next: act('View next image', () => this.foundation.switchImageChecked('next')),
+            prev: act('View previous image', () => this.foundation.switchImageChecked('prev')),
+            ...(this.foundation.canClosePreview() ? { close: act('Close image preview', () => this.foundation.closePreviewChecked(createSyntheticAgentEvent(this.imageWrapRef as any))) } : {}),
+        },
+    });
+
     render() {
         const {
             getPopupContainer,
@@ -497,6 +511,7 @@ export default class PreviewInner extends BaseComponent<PreviewInnerProps, Previ
                         onAdjustRatio={this.handleAdjustRatio}
                         renderPreviewMenu={renderPreviewMenu}
                     />
+                    <AgentComponent getAdapter={this.getAgentAdapter} />
                 </div>
             </Portal>
         );

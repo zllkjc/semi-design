@@ -13,6 +13,8 @@ import Spin from '../spin';
 import Popover from '../popover';
 import Input from '../input';
 import Trigger from '../trigger';
+import { AgentComponent } from '@ui-connect/core';
+import { act, buildAgentMeta, createSyntheticAgentEvent, extractAgentText } from '../_utils/agent';
 
 import Option from './option';
 import warning from '@douyinfe/semi-foundation/utils/warning';
@@ -481,8 +483,9 @@ class AutoComplete<T extends AutoCompleteItems> extends BaseComponent<AutoComple
                         componentProps={{ ...this.props }}
                     />
                 ) : (
-                    <Input {...innerProps} value={typeof value !== 'undefined' ? value : inputValue} />
+                    <Input data-agent-ignore="true" {...innerProps} value={typeof value !== 'undefined' ? value : inputValue} />
                 )}
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
     }
@@ -587,6 +590,18 @@ class AutoComplete<T extends AutoCompleteItems> extends BaseComponent<AutoComple
             </Popover>
         );
     }
+
+    getAgentAdapter = () => ({
+        type: 'auto-complete',
+        getElement: () => ({ root: this.triggerRef.current, overlay: this.optionContainerEl.current }),
+        getMeta: () => buildAgentMeta(this.props, { insetLabel: this.props.insetLabel, disabled: this.props.disabled, pending: this.props.loading }),
+        getState: () => this.foundation.getSemanticState(),
+        getItems: () => this.foundation.getSemanticItems(extractAgentText),
+        actions: {
+            setValue: act('Type text or select a matching suggestion', input => this.foundation.setInputOrSelect(input.value, extractAgentText, (opt, idx) => this.onSelect(opt, idx, createSyntheticAgentEvent(this.triggerRef.current))), { type: 'object', properties: { value: { type: ['string', 'number'] } }, required: ['value'] }),
+            clear: act('Clear input value', () => this.foundation.clearValue(() => this.onInputClear())),
+        },
+    });
 }
 
 export default AutoComplete;

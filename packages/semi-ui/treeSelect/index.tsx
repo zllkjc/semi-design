@@ -47,6 +47,8 @@ import { Locale } from '../locale/interface';
 import Trigger from '../trigger';
 import TagInput from '../tagInput';
 import { isSemiIcon, getDefaultPropsFromGlobalConfig } from '../_utils';
+import { AgentComponent } from '@ui-connect/core';
+import { act, buildAgentMeta, createSyntheticAgentEvent, extractAgentText } from '../_utils/agent';
 import { OptionProps, TreeProps, TreeState, FlattenNode, TreeNodeData, TreeNodeProps } from '../tree/interface';
 import { IconChevronDown, IconClear, IconSearch } from '@douyinfe/semi-icons';
 import CheckboxGroup from '../checkbox/checkboxGroup';
@@ -1188,6 +1190,7 @@ class TreeSelect extends BaseComponent<TreeSelectProps, TreeSelectState> {
                 {...this.getDataAttr(rest)}
             >
                 {inner}
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
     };
@@ -1218,13 +1221,14 @@ class TreeSelect extends BaseComponent<TreeSelectProps, TreeSelectState> {
             e.preventDefault();
             this.removeTag(key);
         };
-        const tagProps: Partial<TagProps> & React.Attributes = {
+        const tagProps: Partial<TagProps> & React.Attributes & { 'data-agent-ignore'?: string } = {
             size: size === 'small' ? 'small' : 'large',
             key: `tag-${value}-${idx}`,
             color: 'white',
             className: tagCls,
             closable,
             onClose,
+            'data-agent-ignore': 'true',
         };
         const item = nodes[0];
         const renderSelectedItem = isFunction(propRenderSelectedItem) ? propRenderSelectedItem :
@@ -1291,6 +1295,7 @@ class TreeSelect extends BaseComponent<TreeSelectProps, TreeSelectState> {
                 onRemove={itemKey => this.removeTag(itemKey)}
                 expandRestTagsOnClick={false}
                 preventScroll={preventScroll}
+                data-agent-ignore="true"
             />
         );
     };
@@ -1356,6 +1361,7 @@ class TreeSelect extends BaseComponent<TreeSelectProps, TreeSelectState> {
                                 placeholder={placeholder}
                                 {...baseInputProps}
                                 {...realInputProps}
+                                data-agent-ignore="true"
                             />
                         );
                     }}
@@ -1566,7 +1572,7 @@ class TreeSelect extends BaseComponent<TreeSelectProps, TreeSelectState> {
                     }
                     <div className={listCls} role="tree" aria-multiselectable={multiple ? true : false} style={optionListStyle}>
                         {noData ? this.renderEmpty() : (multiple ?
-                            (<CheckboxGroup value={Array.from(checkRelation === 'related' ? checkedKeys : realCheckedKeys)}>
+                            (<CheckboxGroup value={Array.from(checkRelation === 'related' ? checkedKeys : realCheckedKeys)} data-agent-ignore="true">
                                 {this.renderNodeList()}
                             </CheckboxGroup>) :
                             this.renderNodeList()
@@ -1617,6 +1623,22 @@ class TreeSelect extends BaseComponent<TreeSelectProps, TreeSelectState> {
             </Popover>
         );
     }
+
+    getAgentAdapter = () => ({
+        type: 'tree-select',
+        getElement: () => ({ root: this.triggerRef.current, overlay: this.optionContainerEl.current }),
+        getMeta: () => buildAgentMeta(this.props, { insetLabel: this.props.insetLabel, placeholder: this.props.placeholder, disabled: this.props.disabled }),
+        getState: () => this.foundation.getSemanticState(),
+        getItems: () => this.foundation.getSemanticItems(extractAgentText),
+        actions: {
+            ...(this.props.multiple
+                ? { toggle: act('Toggle a single tree option by key, value, or label', p => this.foundation.toggleOptionByTarget(p?.value ?? p?.key ?? p?.label, extractAgentText, createSyntheticAgentEvent(this.triggerRef.current))) }
+                : { setValue: act('Select a single tree option by key, value, or label', p => this.foundation.selectOptionByTarget(p?.value ?? p?.key ?? p?.label, extractAgentText, createSyntheticAgentEvent(this.triggerRef.current))) }),
+            clear: act('Clear selected value', () => this.foundation.clearSelection(createSyntheticAgentEvent(this.triggerRef.current))),
+            open: act('Open tree select dropdown', () => this.foundation.openDropdown()),
+            close: act('Close tree select dropdown', () => this.foundation.closeDropdown(null)),
+        },
+    });
 }
 
 export default TreeSelect;

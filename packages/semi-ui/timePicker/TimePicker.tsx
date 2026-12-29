@@ -20,6 +20,8 @@ import { TimeShape } from './TimeShape';
 
 import '@douyinfe/semi-foundation/timePicker/timePicker.scss';
 import Trigger from '../trigger';
+import { AgentComponent } from '@ui-connect/core';
+import { act, buildAgentMeta } from '../_utils/agent';
 
 import { InputSize } from '../input';
 import { Position } from '../tooltip';
@@ -499,6 +501,22 @@ export default class TimePicker extends BaseComponent<TimePickerProps, TimePicke
 
     setTimePickerRef: React.LegacyRef<HTMLDivElement> = node => (this.timePickerRef.current = node);
 
+    getAgentAdapter = () => {
+        const format = this.foundation.getDefaultFormatIfNeed();
+        return {
+            type: 'time-picker',
+            getElement: () => ({ root: this.timePickerRef.current, overlay: this.savePanelRef.current }),
+            getMeta: () => buildAgentMeta(this.props, { insetLabel: this.props.insetLabel, placeholder: this.props.placeholder, disabled: this.props.disabled }),
+            getState: () => this.foundation.getSemanticState(),
+            actions: {
+                setValue: act(`Set time string matching format "${format}"`, input => this.foundation.setTimeFromInput(input.value, val => this.handleInput(val)), { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] }),
+                clear: act('Clear selected time', () => this.foundation.clearTime(val => this.handleInput(val))),
+                open: act('Open the time picker panel', () => this.foundation.openTimePanel(() => this.openPanel())),
+                close: act('Close the time picker panel', () => this.foundation.closeTimePanel()),
+            },
+        };
+    };
+
     render() {
         const {
             prefixCls,
@@ -612,11 +630,12 @@ export default class TimePicker extends BaseComponent<TimePickerProps, TimePicke
                             componentProps={{ ...this.props }}
                         />
                     ) : (
-                        <span className={headerPrefix}>
+                        <span className={headerPrefix} data-agent-ignore="true">
                             <TimeInput {...inputProps} />
                         </span>
                     )}
                 </Popover>
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
     }

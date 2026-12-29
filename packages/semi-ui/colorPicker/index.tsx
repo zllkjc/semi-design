@@ -15,6 +15,8 @@ import "@douyinfe/semi-foundation/colorPicker/colorPicker.scss";
 import { cssClasses } from '@douyinfe/semi-foundation/colorPicker/constants';
 import Popover from '../popover';
 import { getDefaultPropsFromGlobalConfig } from '../_utils';
+import { AgentComponent } from '@ui-connect/core';
+import { act, pickAgentAriaProps } from '../_utils/agent';
 import {
     hexToHsva,
     hexToRgba, hsvaStringToHsva, hsvaToHex, hsvaToRgba,
@@ -42,9 +44,13 @@ export interface ColorPickerReactState extends ColorPickerState {
 class ColorPicker extends BaseComponent<PropsWithChildren<ColorPickerReactProps>, ColorPickerReactState> {
     static __SemiComponentName__ = "ColorPicker";
     public foundation: ColorPickerFoundation;
+    private triggerRef: React.RefObject<HTMLDivElement>;
+    private pickerRef: React.RefObject<HTMLDivElement>;
 
     constructor(props: ColorPickerReactProps) {
         super(props);
+        this.triggerRef = React.createRef();
+        this.pickerRef = React.createRef();
         this.foundation = new ColorPickerFoundation(this.adapter);
         const initValue = (props.value ?? props.defaultValue);
         this.state = {
@@ -107,11 +113,20 @@ class ColorPicker extends BaseComponent<PropsWithChildren<ColorPickerReactProps>
     }
 
 
-    renderPicker() {
+    getAgentAdapter = () => ({
+        type: 'color-picker',
+        getElement: () => (this.props.usePopover ? { root: this.triggerRef.current, overlay: this.pickerRef.current } : this.pickerRef.current),
+        getState: () => this.foundation.getSemanticState(),
+        actions: {
+            setColor: act('Set color using a hex, rgb(), rgba(), or hsv() string', p => this.foundation.setColorValue(p?.color ?? p?.hex ?? p?.value, ColorPicker.colorStringToValue)),
+        },
+    });
+
+    renderPicker(includeBridge = true) {
         const { className: userClassName, style } = this.props;
         const className = cls(`${cssClasses.PREFIX}`, userClassName);
         const currentColor = this.foundation.getCurrentColor();
-        return <div className={className} style={style}>
+        return <div ref={this.pickerRef} className={className} style={style} {...pickAgentAriaProps(this.props)}>
             {this.props.topSlot}
             <ColorChooseArea hsva={currentColor.hsva} foundation={this.foundation} onChange={({ s, v }) => {
                 this.foundation.handleChange({
@@ -142,20 +157,24 @@ class ColorPicker extends BaseComponent<PropsWithChildren<ColorPickerReactProps>
                 foundation={this.foundation}
                 defaultFormat={this.props.defaultFormat}/>
             {this.props.bottomSlot}
+            {includeBridge ? <AgentComponent getAdapter={this.getAgentAdapter} /> : null}
         </div>;
     }
 
     render() {
         const currentColor = this.foundation.getCurrentColor();
         if (this.props.usePopover) {
+            const hasCustomChildren = Boolean(this.props.children);
             return <Popover {...this.props.popoverProps}
                 className={cls(`${cssClasses.PREFIX}-popover`, this.props.popoverProps?.className)}
-                content={this.renderPicker()}>
-                {this.props.children ?? <div style={{ backgroundColor: currentColor.hex }}
-                    className={cls(`${cssClasses.PREFIX}-popover-defaultChildren`)}></div>}
+                content={this.renderPicker(hasCustomChildren)}>
+                {this.props.children ?? <div ref={this.triggerRef} style={{ backgroundColor: currentColor.hex }} {...pickAgentAriaProps(this.props)}
+                    className={cls(`${cssClasses.PREFIX}-popover-defaultChildren`)}>
+                    <AgentComponent getAdapter={this.getAgentAdapter} />
+                </div>}
             </Popover>;
         } else {
-            return this.renderPicker();
+            return this.renderPicker(true);
         }
     }
 }
