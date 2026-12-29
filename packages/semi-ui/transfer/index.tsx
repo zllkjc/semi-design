@@ -21,6 +21,8 @@ import { RenderItemProps, Sortable } from '../_sortable';
 import { verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { FixedSizeList as VirtualList, ListChildComponentProps } from 'react-window';
 import AutoSizer from '../tree/autoSizer';
+import { AgentComponent } from '@ui-connect/core';
+import { act, extractAgentText, pickAgentAriaProps } from '../_utils/agent';
 
 export interface DataItem extends BasicDataItem {
     label?: React.ReactNode;
@@ -262,9 +264,11 @@ class Transfer extends BaseComponent<TransferProps, TransferState> {
     };
 
     _treeRef: Tree = null;
+    rootRef: React.RefObject<HTMLDivElement>;
 
     constructor(props: TransferProps) {
         super(props);
+        this.rootRef = React.createRef();
         const { defaultValue = [], type, pagination } = props;
         const dataSource = type === strings.TYPE_TREE_TO_LIST ? props.treeProps?.treeData ?? props.dataSource : props.dataSource;
         this.foundation = new TransferFoundation<TransferProps, TransferState>(this.adapter);
@@ -401,6 +405,7 @@ class Transfer extends BaseComponent<TransferProps, TransferState> {
                     disabled={disabled}
                     onChange={this.onInputChange}
                     {...inputProps}
+                    data-agent-ignore="true"
                 />
             </div>
         );
@@ -436,6 +441,7 @@ class Transfer extends BaseComponent<TransferProps, TransferState> {
                         size="small"
                         className={`${prefixCls}-header-all`}
                         onClick={onAllClick}
+                        data-agent-ignore="true"
                     >
                         {allContent}
                     </Button>
@@ -464,6 +470,7 @@ class Transfer extends BaseComponent<TransferProps, TransferState> {
                 role="listitem"
                 onChange={() => this.onSelectOrRemove(item)}
                 x-semi-children-alias={`dataSource[${index}].label`}
+                data-agent-ignore="true"
             >
                 {item.label}
             </Checkbox>
@@ -565,6 +572,7 @@ class Transfer extends BaseComponent<TransferProps, TransferState> {
                                     currentPage={currentPage}
                                     pageSize={pageSize}
                                     onPageChange={this.handleLeftPageChange}
+                                    data-agent-ignore="true"
                                 />
                             </div>
                         )}
@@ -640,6 +648,7 @@ class Transfer extends BaseComponent<TransferProps, TransferState> {
                 style={{ flex: 1, overflow: 'overlay' }}
                 onChange={onChange}
                 {...restTreeProps}
+                data-agent-ignore="true"
             />
         );
     }
@@ -894,14 +903,33 @@ class Transfer extends BaseComponent<TransferProps, TransferState> {
         return (
             <LocaleConsumer componentName="Transfer">
                 {(locale: Locale['Transfer']) => (
-                    <div className={transferCls} style={style} {...this.getDataAttr(rest)}>
+                    <div ref={this.rootRef} className={transferCls} style={style} {...pickAgentAriaProps(this.props)} {...this.getDataAttr(rest)}>
                         {this.renderLeft(locale)}
                         {this.renderRight(locale)}
+                        <AgentComponent getAdapter={this.getAgentAdapter} />
                     </div>
                 )}
             </LocaleConsumer>
         );
     }
+
+    getAgentAdapter = () => {
+        const toList = (p?: any) => { const r = p?.values ?? p?.keys ?? (p?.value ?? p?.key ?? p?.label); return Array.isArray(r) ? r : [r]; };
+        return {
+            type: 'transfer',
+            getElement: () => this.rootRef.current,
+            getMeta: () => ({ disabled: Boolean(this.props.disabled) }),
+            getState: () => this.foundation.getSemanticState(),
+            getItems: () => this.foundation.getSemanticItems(extractAgentText),
+            actions: {
+                select: act('Select item(s) by key, value, or label', p => this.foundation.selectOrDeselectItems(toList(p), true, extractAgentText)),
+                deselect: act('Deselect item(s) by key, value, or label', p => this.foundation.selectOrDeselectItems(toList(p), false, extractAgentText)),
+                setValue: act('Replace selected values with the given array', p => this.foundation.setSelectedTargets(Array.isArray(p?.values ?? p?.value) ? (p?.values ?? p?.value) : [], extractAgentText)),
+                selectAll: act('Select all available items', () => this.foundation.selectAllAvailable()),
+                clear: act('Clear all selected items', () => this.foundation.clearSelection()),
+            },
+        };
+    };
 }
 
 export default Transfer;

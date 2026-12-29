@@ -16,6 +16,8 @@ import { isNaN, isString, noop } from 'lodash';
 import { ArrayElement } from '../_base/base';
 import LocaleConsumer from '../locale/localeConsumer';
 import { Locale } from '../locale/interface';
+import { AgentComponent } from '@ui-connect/core';
+import { act, buildAgentMeta, isAgentSecretProp, splitAgentDataProps } from '../_utils/agent';
 
 export interface ScientificNotationConfig {
     /** Number of digits threshold to trigger scientific notation display */
@@ -245,6 +247,7 @@ class InputNumber extends BaseComponent<InputNumberProps, InputNumberState> {
     }
 
     inputNode: HTMLInputElement;
+    wrapperRef: React.RefObject<HTMLDivElement>;
     clickUpOrDown: boolean;
     cursorStart!: number;
     cursorEnd!: number;
@@ -256,6 +259,7 @@ class InputNumber extends BaseComponent<InputNumberProps, InputNumberState> {
         super(props);
         this.foundation = new InputNumberFoundation(this.adapter);
         this.inputNode = null;
+        this.wrapperRef = React.createRef();
         this.clickUpOrDown = false;
 
         // Initialize state with formatted value to ensure formatter is applied on first render.
@@ -567,10 +571,14 @@ class InputNumber extends BaseComponent<InputNumberProps, InputNumberState> {
             ariaProps['aria-valuemin'] = min;
         }
 
+        const { cleanRest: inputRest, secretAttr, wrapperAgentAttrs } = splitAgentDataProps(rest as Record<string, unknown>);
+
         const input = (
             <div
+                ref={this.wrapperRef}
                 className={inputNumberCls}
                 style={style}
+                {...wrapperAgentAttrs}
                 onMouseMove={e => this.handleInputMouseMove(e)}
                 onMouseEnter={e => this.handleInputMouseEnter(e)}
                 onMouseLeave={e => this.handleInputMouseLeave(e)}
@@ -578,7 +586,9 @@ class InputNumber extends BaseComponent<InputNumberProps, InputNumberState> {
                 <Input
                     role="spinbutton"
                     {...ariaProps}
-                    {...rest}
+                    {...(inputRest as Record<string, any>)}
+                    data-agent-ignore="true"
+                    {...secretAttr}
                     size={size}
                     disabled={disabled}
                     ref={this.setInputRef}
@@ -592,10 +602,22 @@ class InputNumber extends BaseComponent<InputNumberProps, InputNumberState> {
                 {(hideButtons || innerButtons) ? null : (
                     buttons
                 )}
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
         return input;
     }
+
+    getAgentAdapter = () => ({
+        type: 'input-number',
+        getElement: () => this.wrapperRef.current || this.inputNode,
+        getMeta: () => buildAgentMeta(this.props, { insetLabel: this.props.insetLabel, disabled: this.foundation.isLocked(), secret: isAgentSecretProp((this.props as Record<string, unknown>)['data-agent-secret']) }),
+        getState: () => this.foundation.getSemanticState(),
+        actions: {
+            setValue: act('Set the numeric value', input => this.foundation.commitValue(input.value), { type: 'object', properties: { value: { type: 'number' } }, required: ['value'] }),
+            clear: act('Clear the numeric value', () => this.foundation.clearValue()),
+        },
+    });
 }
 
 export default forwardStatics(

@@ -12,6 +12,8 @@ import { ArrayElement } from '../_base/base';
 import BaseComponent from '../_base/baseComponent';
 import Context, { RadioGroupButtonSize, RadioMode } from './context';
 import Radio, { RadioType } from './radio';
+import { AgentComponent } from '@ui-connect/core';
+import { act, collectOptionItems } from '../_utils/agent';
 
 export interface OptionItem {
     label?: React.ReactNode;
@@ -92,12 +94,14 @@ class RadioGroup extends BaseComponent<RadioGroupProps, RadioGroupState> {
     };
 
     foundation: RadioGroupFoundation;
+    wrapperRef: React.RefObject<HTMLDivElement>;
     groupName: string;
     constructor(props: RadioGroupProps) {
         super(props);
         this.state = {
             value: 'value' in props ? props.value : props.defaultValue,
         };
+        this.wrapperRef = React.createRef();
         this.foundation = new RadioGroupFoundation(this.adapter);
     }
 
@@ -224,6 +228,7 @@ class RadioGroup extends BaseComponent<RadioGroupProps, RadioGroupState> {
 
         return (
             <div
+                ref={this.wrapperRef}
                 role="radiogroup"
                 className={prefixClsDisplay}
                 style={style}
@@ -257,9 +262,28 @@ class RadioGroup extends BaseComponent<RadioGroupProps, RadioGroupState> {
                 >
                     {inner}
                 </Context.Provider>
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
     }
+
+    getAgentAdapter = () => {
+        const getItems = () => collectOptionItems(this.props.options, this.props.children);
+        return {
+            type: 'radio-group',
+            getElement: () => this.wrapperRef.current,
+            getMeta: () => ({ label: this.props['aria-label'], disabled: Boolean(this.props.disabled) }),
+            getState: () => this.foundation.getSemanticState(),
+            getItems,
+            actions: {
+                setValue: act(
+                    'Select a radio option by value or label',
+                    input => this.foundation.selectOptionByTarget(getItems(), input.value, val => ({ target: { value: val, checked: true, name: this.getFormatName() }, stopPropagation: noop, preventDefault: noop }) as unknown as RadioChangeEvent),
+                    { type: 'object', properties: { value: { type: ['string', 'number', 'boolean'] } }, required: ['value'] }
+                ),
+            },
+        };
+    };
 }
 
 export default RadioGroup;

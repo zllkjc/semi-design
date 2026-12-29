@@ -37,6 +37,8 @@ import type {
 import type { ValidateStatus } from '../_base/baseComponent';
 import { ShowTooltip } from '../typography';
 import { getDefaultPropsFromGlobalConfig } from '../_utils';
+import { AgentComponent } from '@ui-connect/core';
+import { act, buildAgentMeta, extractAgentText, pickAgentAriaProps } from '../_utils/agent';
 
 const prefixCls = cssClasses.PREFIX;
 
@@ -282,9 +284,11 @@ class Upload extends BaseComponent<UploadProps, UploadState> {
     });
 
     static FileCard = FileCard;
+    rootRef: RefObject<HTMLDivElement>;
 
     constructor(props: UploadProps) {
         super(props);
+        this.rootRef = React.createRef<HTMLDivElement>();
         this.state = {
             fileList: props.defaultFileList || [],
             replaceIdx: -1,
@@ -1181,7 +1185,7 @@ class Upload extends BaseComponent<UploadProps, UploadState> {
         const dirProps = directory ? { directory: 'directory', webkitdirectory: 'webkitdirectory' } : {};
 
         return (
-            <div className={uploadCls} style={style} x-prompt-pos={promptPosition} {...this.getDataAttr(rest)}>
+            <div ref={this.rootRef} className={uploadCls} style={style} x-prompt-pos={promptPosition} {...pickAgentAriaProps(this.props)} {...this.getDataAttr(rest)}>
                 <input
                     key={this.state.inputKey}
                     capture={capture}
@@ -1220,8 +1224,21 @@ class Upload extends BaseComponent<UploadProps, UploadState> {
                 ) : null}
                 {this.renderFileList()}
                 {this.renderCropperModal()}
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
     }
+
+    getAgentAdapter = () => ({
+        type: 'upload',
+        getElement: () => this.rootRef.current,
+        getMeta: () => buildAgentMeta(this.props, { placeholder: this.props.prompt, disabled: this.props.disabled }),
+        getState: () => this.foundation.getSemanticState(),
+        getItems: () => this.foundation.getSemanticItems(),
+        actions: {
+            removeFile: act('Remove an uploaded file by uid or name', p => this.foundation.removeFileByTarget(p?.uid ?? p?.name)),
+            clear: act('Clear all uploaded files', () => this.foundation.clearFiles()),
+        },
+    });
 }
 export default Upload;

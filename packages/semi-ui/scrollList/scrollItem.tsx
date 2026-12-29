@@ -9,6 +9,8 @@ import ItemFoundation, { Item, ScrollItemAdapter } from '@douyinfe/semi-foundati
 import animatedScrollTo from '@douyinfe/semi-foundation/scrollList/scrollTo';
 import isElement from '@douyinfe/semi-foundation/utils/isElement';
 import { Motion } from '../_base/base';
+import { AgentComponent } from '@ui-connect/core';
+import { act } from '../_utils/agent';
 
 const msPerFrame = 1000 / 60;
 const blankReg = /^\s*$/;
@@ -479,6 +481,7 @@ export default class ScrollItem<T extends Item> extends BaseComponent<ScrollItem
                 >
                     {inner}
                 </ul>
+                {this.renderAgentBridge()}
             </div>
         );
     };
@@ -533,9 +536,23 @@ export default class ScrollItem<T extends Item> extends BaseComponent<ScrollItem
                         {appendList}
                     </ul>
                 </div>
+                {this.renderAgentBridge()}
             </div>
         );
     };
+
+    getAgentAdapter = () => ({
+        type: 'scroll-list',
+        getElement: () => this.wrapper,
+        getMeta: () => ({ label: this.props['aria-label'] || (this.props.type != null ? String(this.props.type) : undefined) }),
+        getState: () => this.foundation.getSemanticState(),
+        getItems: () => this.foundation.getSemanticItems(),
+        actions: {
+            select: act('Select an item by index, value, or text', p => this.foundation.selectItemByParams(p), { type: 'object', properties: { index: { type: 'integer' }, value: { type: ['string', 'number'] }, text: { type: 'string' } } }),
+        },
+    });
+
+    renderAgentBridge = () => <AgentComponent getAdapter={this.getAgentAdapter} />;
 
     render() {
         return this.isWheelMode() ? this.renderInfiniteList() : this.renderNormalList();

@@ -15,6 +15,8 @@ import LocaleConsumer from '../locale/localeConsumer';
 import { Locale as LocaleObject } from '../locale/interface';
 import '@douyinfe/semi-foundation/popconfirm/popconfirm.scss';
 import { getDefaultPropsFromGlobalConfig } from "../_utils";
+import { AgentComponent } from '@ui-connect/core';
+import { act, createSyntheticAgentEvent, extractAgentText } from '../_utils/agent';
 
 export interface PopconfirmProps extends PopoverProps {
     cancelText?: string;
@@ -118,6 +120,7 @@ export default class Popconfirm extends BaseComponent<PopconfirmProps, Popconfir
     }
 
     context: ContextValue;
+    popCardRef = React.createRef<HTMLDivElement>();
 
     static getDerivedStateFromProps(props: PopconfirmProps, state: PopconfirmState) {
         const willUpdateStates: Partial<PopconfirmState> = {};
@@ -221,7 +224,7 @@ export default class Popconfirm extends BaseComponent<PopconfirmProps, Popconfir
 
         return (
             /* eslint-disable-next-line jsx-a11y/no-static-element-interactions */
-            <div className={popCardCls} onClick={this.stopImmediatePropagation} style={style}>
+            <div ref={this.popCardRef} className={popCardCls} onClick={this.stopImmediatePropagation} style={style}>
                 <div className={`${prefixCls}-inner`}>
                     <div className={`${prefixCls}-header`}>
                         { hasIcon ? <i className={`${prefixCls}-header-icon`} x-semi-prop="icon">{icon}</i> : null}
@@ -235,6 +238,7 @@ export default class Popconfirm extends BaseComponent<PopconfirmProps, Popconfir
                         {
                             showCloseIcon ? (
                                 <Button
+                                    data-agent-ignore="true"
                                     className={`${prefixCls}-btn-close`}
                                     icon={<IconClose />}
                                     size="small"
@@ -251,11 +255,27 @@ export default class Popconfirm extends BaseComponent<PopconfirmProps, Popconfir
                             {isFunction(content) ? content({ initialFocusRef }) : content}
                         </div>
                     ) : null}
-                    <div className={`${prefixCls}-footer`} ref={this.footerRef}>{this.renderControls()}</div>
+                    <div className={`${prefixCls}-footer`} ref={this.footerRef} data-agent-ignore="true">{this.renderControls()}</div>
                 </div>
+                <AgentComponent enabled={Boolean(this.state.visible)} getAdapter={this.getAgentAdapter} />
             </div>
         );
     }
+
+    getAgentAdapter = () => {
+        const getLabel = () => extractAgentText(this.props.title) || (typeof this.props.content === 'function' ? undefined : extractAgentText(this.props.content));
+        const target = (type: 'ok' | 'cancel') => createSyntheticAgentEvent(this.footerRef.current?.querySelector<HTMLElement>(`[data-type="${type}"]`) || this.popCardRef.current);
+        return {
+            type: 'popconfirm',
+            getElement: () => ({ overlay: this.popCardRef.current }),
+            getMeta: () => ({ label: getLabel(), disabled: Boolean(this.props.disabled), pending: Boolean(this.state.confirmLoading || this.state.cancelLoading) }),
+            getState: () => this.foundation.getSemanticState(),
+            actions: {
+                ...(!this.foundation.isOkDisabled() ? { ok: { description: 'Confirm this popconfirm action', confirm: () => (getLabel() ? `Confirm "${getLabel()}"?` : 'Confirm this action?'), execute: () => this.foundation.confirmAction(target('ok')) } } : {}),
+                ...(!this.foundation.isCancelDisabled() ? { cancel: act('Cancel and close this popconfirm', () => this.foundation.cancelAction(target('cancel'))) } : {}),
+            },
+        };
+    };
 
     render() {
         // rtl changes the default position

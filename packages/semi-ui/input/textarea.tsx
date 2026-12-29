@@ -10,6 +10,8 @@ import type { DebouncedFunc } from 'lodash';
 import { IconClear } from '@douyinfe/semi-icons';
 import ResizeObserver, { ResizeEntry } from '../resizeObserver';
 import type { CSSProperties } from 'react';
+import { AgentComponent } from '@ui-connect/core';
+import { act, buildAgentMeta, isAgentSecretProp, splitAgentDataProps } from '../_utils/agent';
 
 const prefixCls = cssClasses.PREFIX;
 
@@ -156,6 +158,7 @@ class TextArea extends BaseComponent<TextAreaProps, TextAreaState> {
 
     focusing: boolean;
     libRef: React.RefObject<HTMLInputElement>;
+    wrapperRef: React.RefObject<HTMLDivElement>;
     foundation: TextAreaFoundation;
     throttledResizeTextarea: DebouncedFunc<typeof this.foundation.resizeTextarea>;
     throttledNotifyNativeResize: DebouncedFunc<(entries: ResizeEntry[]) => void>;
@@ -182,6 +185,7 @@ class TextArea extends BaseComponent<TextAreaProps, TextAreaState> {
         this.lineNumberResizeObserver = null;
 
         this.libRef = React.createRef<HTMLInputElement>();
+        this.wrapperRef = React.createRef<HTMLDivElement>();
         this.lineNumberRef = React.createRef<HTMLDivElement>();
         this.throttledResizeTextarea = throttle(this.foundation.resizeTextarea, 10);
         this.throttledNotifyNativeResize = throttle(this.handleNativeResize, 10);
@@ -575,8 +579,11 @@ class TextArea extends BaseComponent<TextAreaProps, TextAreaState> {
 
         const shouldObserveNativeResize = !autosize && hasResizeProp && resize && resize !== 'none';
         
+        const { cleanRest: textareaRest, secretAttr, wrapperAgentAttrs } = splitAgentDataProps(rest as Record<string, unknown>);
+
         const itemProps = {
-            ...omit(rest, 'insetLabel', 'insetLabelId', 'getValueLength', 'onClear', 'showClear', 'disabledEnterStartNewLine', 'composition'),
+            ...omit(textareaRest, 'insetLabel', 'insetLabelId', 'getValueLength', 'onClear', 'showClear', 'disabledEnterStartNewLine', 'composition'),
+            ...secretAttr,
             style: mergedTextareaStyle,
             autoFocus: autoFocus || this.props['autofocus'],
             className: itemCls,
@@ -605,8 +612,10 @@ class TextArea extends BaseComponent<TextAreaProps, TextAreaState> {
 
         return (
             <div
+                ref={this.wrapperRef}
                 className={wrapperCls}
                 style={style}
+                {...wrapperAgentAttrs}
                 onMouseEnter={e => this.foundation.handleMouseEnter(e)}
                 onMouseLeave={e => this.foundation.handleMouseLeave(e)}
                 onClick={e => this.handleClick(e)}
@@ -641,9 +650,21 @@ class TextArea extends BaseComponent<TextAreaProps, TextAreaState> {
                 )}
                 {this.renderClearBtn()}
                 {this.renderCounter()}
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
     }
+
+    getAgentAdapter = () => ({
+        type: 'textarea',
+        getElement: () => this.wrapperRef.current || (this.libRef.current as unknown as Element | null),
+        getMeta: () => buildAgentMeta(this.props, { disabled: this.foundation.isLocked(), secret: isAgentSecretProp((this.props as Record<string, unknown>)['data-agent-secret']) }),
+        getState: () => this.foundation.getSemanticState(),
+        actions: {
+            setValue: act('Set the text content of this textarea', input => this.foundation.setTextValue(input.value), { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] }),
+            clear: act('Clear the textarea content', () => this.foundation.clearTextValue()),
+        },
+    });
 }
 
 const ForwardTextarea = React.forwardRef<HTMLTextAreaElement, Omit<TextAreaProps, 'forwardRef'>>((props, ref) => (

@@ -10,6 +10,8 @@ import CarouselArrow from './CarouselArrow';
 import '@douyinfe/semi-foundation/carousel/carousel.scss';
 import { debounce, isEqual, pick } from 'lodash';
 import isNullOrUndefined from '@douyinfe/semi-foundation/utils/isNullOrUndefined';
+import { AgentComponent } from '@ui-connect/core';
+import { act, extractAgentText } from '../_utils/agent';
 
 export interface CarouselState {
     activeIndex: number;
@@ -60,6 +62,7 @@ class Carousel extends BaseComponent<CarouselProps, CarouselState> {
 
     foundation: CarouselFoundation;
     private isHovered = false;
+    private rootRef = React.createRef<HTMLDivElement>();
 
     constructor(props: CarouselProps) {
         super(props);
@@ -290,6 +293,7 @@ class Carousel extends BaseComponent<CarouselProps, CarouselState> {
 
         return (
             <div
+                ref={this.rootRef}
                 // role='listbox'
                 // tabIndex={0}
                 className={carouselWrapperCls}
@@ -310,9 +314,22 @@ class Carousel extends BaseComponent<CarouselProps, CarouselState> {
                 </div>
                 {this.renderIndicator()}
                 {this.renderArrow()}
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
     }
+
+    getAgentAdapter = () => ({
+        type: 'carousel',
+        getElement: () => this.rootRef.current,
+        getState: () => this.foundation.getSemanticState(),
+        getItems: () => this.foundation.getSemanticItems(extractAgentText),
+        actions: {
+            goTo: act('Jump to slide by 0-based index', p => this.foundation.goToChecked(p?.index)),
+            next: act('Move to next slide', () => this.next()),
+            prev: act('Move to previous slide', () => this.prev()),
+        },
+    });
 }
 
 export default Carousel;

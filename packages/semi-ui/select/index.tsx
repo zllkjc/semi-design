@@ -32,6 +32,8 @@ import { getUuidShort } from '@douyinfe/semi-foundation/utils/uuid';
 import '@douyinfe/semi-foundation/select/select.scss';
 import type { Locale } from '../locale/interface';
 import type { Position, TooltipProps } from '../tooltip';
+import { AgentComponent } from '@ui-connect/core';
+import { act, buildAgentMeta, createSyntheticAgentEvent, extractAgentText } from '../_utils/agent';
 export type { OptionProps } from './option';
 export type { OptionGroupProps } from './optionGroup';
 export type { VirtualRowProps } from './virtualRow';
@@ -724,6 +726,7 @@ class Select<T = BasicSelectValue> extends BaseComponent<SelectProps<T>, SelectS
         }
         return (
             <Input
+                data-agent-ignore="true"
                 ref={this.inputRef as any}
                 size={size}
                 aria-activedescendant={focusIndex !== -1 ? `${this.selectID}-option-${focusIndex}` : ''}
@@ -775,7 +778,7 @@ class Select<T = BasicSelectValue> extends BaseComponent<SelectProps<T>, SelectS
         };
 
         return (
-            <div className={wrapperCls}>
+            <div className={wrapperCls} data-agent-ignore="true">
                 <Input
                     ref={this.dropdownInputRef}
                     prefix={<IconSearch></IconSearch>}
@@ -1515,9 +1518,28 @@ class Select<T = BasicSelectValue> extends BaseComponent<SelectProps<T>, SelectS
                 {...this.getDataAttr(rest)}
             >
                 {inner}
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
     }
+
+    getAgentAdapter = () => ({
+        type: 'select',
+        getElement: () => ({ root: this.triggerRef.current, overlay: this.optionContainerEl.current }),
+        getMeta: () => buildAgentMeta(this.props, { insetLabel: this.props.insetLabel, placeholder: this.props.placeholder, disabled: this.props.disabled, pending: this.props.loading }),
+        getState: () => this.foundation.getSemanticState(),
+        getItems: () => this.foundation.getSemanticItems(extractAgentText),
+        actions: {
+            setValue: act(
+                this.props.multiple ? 'Set selected option values (array of option values or labels)' : 'Select an option by its value or label',
+                input => this.foundation.setSelectedValues(input.value, extractAgentText),
+                { type: 'object', properties: { value: this.props.multiple ? { type: 'array', items: { type: ['string', 'number'] } } : { type: ['string', 'number'] } }, required: ['value'] }
+            ),
+            clear: act('Clear current selection', () => this.foundation.clearSelection(createSyntheticAgentEvent(this.triggerRef.current))),
+            open: act('Open the dropdown menu', () => this.foundation.openDropdown()),
+            close: act('Close the dropdown menu', () => this.foundation.closeDropdown()),
+        },
+    });
 
     render() {
         const { direction } = this.context;

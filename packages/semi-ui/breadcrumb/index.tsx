@@ -13,6 +13,8 @@ import BreadcrumbItem, { RouteProps, BreadcrumbItemInfo } from './item';
 import BreadContext from './bread-context';
 import { TooltipProps } from '../tooltip';
 import { IconMore } from '@douyinfe/semi-icons';
+import { AgentComponent } from '@ui-connect/core';
+import { act, createSyntheticAgentEvent, extractAgentText } from '../_utils/agent';
 
 const clsPrefix = cssClasses.PREFIX;
 
@@ -95,8 +97,11 @@ class Breadcrumb extends BaseComponent<BreadcrumbProps, BreadcrumbState> {
         'aria-label': 'Breadcrumb'
     };
 
+    rootRef: React.RefObject<HTMLElement>;
+
     constructor(props: BreadcrumbProps) {
         super(props);
+        this.rootRef = React.createRef();
         this.foundation = new BreadcrumbFoundation(this.adapter);
         this.state = {
             isCollapsed: true,
@@ -289,12 +294,50 @@ class Breadcrumb extends BaseComponent<BreadcrumbProps, BreadcrumbState> {
                     separator,
                 }}
             >
-                <nav aria-label={this.props['aria-label']} className={sizeCls} style={style} {...this.getDataAttr(this.props)}>
+                <nav ref={this.rootRef} aria-label={this.props['aria-label']} className={sizeCls} style={style} {...this.getDataAttr(this.props)}>
                     {breadcrumbs}
                 </nav>
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </BreadContext.Provider>
         );
     }
+
+    getAgentAdapter = () => ({
+        type: 'breadcrumb',
+        getElement: () => this.rootRef.current,
+        getMeta: () => ({ label: this.props['aria-label'] || 'Breadcrumb' }),
+        getState: () => this.foundation.getSemanticState(),
+        getItems: () => {
+            const { routes, children, activeIndex } = this.props;
+            if (routes?.length) return this.foundation.getSemanticRouteItems(routes, activeIndex, extractAgentText);
+            const arr = React.Children.toArray(children);
+            return arr.map((child: any, index: number) => ({
+                index,
+                name: React.isValidElement(child) ? extractAgentText((child.props as any)?.children ?? (child.props as any)?.name) : extractAgentText(child),
+                href: React.isValidElement(child) ? (child.props as any)?.href : undefined,
+                active: activeIndex !== undefined ? activeIndex === index : index === arr.length - 1,
+            }));
+        },
+        actions: {
+            clickItem: act('Click a breadcrumb item by index, name, or path', p => {
+                const { routes, children } = this.props;
+                const evt = createSyntheticAgentEvent(this.rootRef.current) as any;
+                if (routes?.length) {
+                    const gen = this.foundation.genRoutes(routes);
+                    const idx = this.foundation.resolveRouteIndex(routes, p, extractAgentText);
+                    this.onClick(gen[idx]._origin ?? gen[idx], evt);
+                    return;
+                }
+                const arr = React.Children.toArray(children);
+                const idx = typeof p?.index === 'number' ? p.index : arr.findIndex((c: any) => React.isValidElement(c) && (extractAgentText((c.props as any)?.children) === (p?.name ?? p?.label) || (c.props as any)?.href === p?.href));
+                if (idx < 0 || idx >= arr.length) throw new Error(`Breadcrumb item not found: ${JSON.stringify(p)}`);
+                const targetChild = arr[idx];
+                const props = React.isValidElement(targetChild) ? (targetChild.props as any) : {};
+                props.onClick?.(evt);
+                this.onClick({ name: extractAgentText(props.children), href: props.href }, evt);
+            }),
+        },
+    });
 }
 
 export default Breadcrumb;

@@ -43,6 +43,8 @@ import {
 } from './interface';
 import CheckboxGroup from '../checkbox/checkboxGroup';
 import { getDefaultPropsFromGlobalConfig } from '../_utils';
+import { AgentComponent } from '@ui-connect/core';
+import { act, buildAgentMeta, createSyntheticAgentEvent, extractAgentText } from '../_utils/agent';
 
 export * from './interface';
 export type { AutoSizerProps } from './autoSizer';
@@ -150,6 +152,7 @@ class Tree extends BaseComponent<TreeProps, TreeState> {
 
     static TreeNode: typeof TreeNode;
     inputRef: React.RefObject<typeof Input>;
+    rootRef: React.RefObject<HTMLDivElement>;
     dragNode: any;
     context: ContextValue;
     virtualizedListRef: React.RefObject<any>;
@@ -183,6 +186,7 @@ class Tree extends BaseComponent<TreeProps, TreeState> {
             dropPosition: null,
         };
         this.inputRef = React.createRef();
+        this.rootRef = React.createRef();
         this.foundation = new TreeFoundation(this.adapter);
         this.dragNode = null;
         this.virtualizedListRef = React.createRef();
@@ -644,6 +648,7 @@ class Tree extends BaseComponent<TreeProps, TreeState> {
                                 aria-label='Filter Tree'
                                 ref={this.inputRef as any}
                                 {...inputProps}
+                                data-agent-ignore="true"
                             />
                         );
                     }}
@@ -874,20 +879,35 @@ class Tree extends BaseComponent<TreeProps, TreeState> {
                     labelEllipsis: typeof labelEllipsis === 'undefined' ? virtualize : labelEllipsis,
                 }}
             >
-                <div aria-label={this.props['aria-label']} className={wrapperCls} style={style} {...this.getDataAttr(rest)}>
+                <div ref={this.rootRef} aria-label={this.props['aria-label']} className={wrapperCls} style={style} {...this.getDataAttr(rest)}>
                     {filterTreeNode ? this.renderInput() : null}
                     <div className={listCls} {...ariaAttr}>
                         {noData ? this.renderEmpty() : (multiple ?
-                            (<CheckboxGroup value={Array.from(checkRelation === 'related' ? checkedKeys : realCheckedKeys)}>
+                            (<CheckboxGroup value={Array.from(checkRelation === 'related' ? checkedKeys : realCheckedKeys)} data-agent-ignore="true">
                                 {this.renderNodeList()}
                             </CheckboxGroup>) :
                             this.renderNodeList()
                         )}
                     </div>
+                    <AgentComponent getAdapter={this.getAgentAdapter} />
                 </div>
             </TreeContext.Provider>
         );
     }
+
+    getAgentAdapter = () => ({
+        type: 'tree',
+        getElement: () => this.rootRef.current,
+        getMeta: () => buildAgentMeta(this.props, { disabled: this.props.disabled }),
+        getState: () => this.foundation.getSemanticState(),
+        getItems: () => this.foundation.getSemanticItems(extractAgentText),
+        actions: {
+            select: act('Select or toggle a tree node by key, value, or label', p => this.foundation.selectNodeByTarget(p?.key ?? p?.value ?? p?.label, extractAgentText, createSyntheticAgentEvent(this.rootRef.current))),
+            expand: act('Expand a tree node by key, value, or label', p => this.foundation.setNodeExpandedByTarget(p?.key ?? p?.value ?? p?.label, true, extractAgentText, createSyntheticAgentEvent(this.rootRef.current))),
+            collapse: act('Collapse an expanded tree node by key, value, or label', p => this.foundation.setNodeExpandedByTarget(p?.key ?? p?.value ?? p?.label, false, extractAgentText, createSyntheticAgentEvent(this.rootRef.current))),
+            ...(this.props.filterTreeNode ? { search: act('Filter tree nodes by search text', p => this.search(String(p?.value ?? p?.query ?? ''))) } : {}),
+        },
+    });
 }
 
 Tree.TreeNode = TreeNode;

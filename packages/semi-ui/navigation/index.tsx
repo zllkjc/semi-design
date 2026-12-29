@@ -17,6 +17,8 @@ import LocaleConsumer from '../locale/localeConsumer';
 import '@douyinfe/semi-foundation/navigation/navigation.scss';
 import { getDefaultPropsFromGlobalConfig } from "../_utils";
 import { DropdownProps } from '../dropdown';
+import { AgentComponent } from '@ui-connect/core';
+import { act, createSyntheticAgentEvent, extractAgentText } from '../_utils/agent';
 
 export type { CollapseButtonProps } from './CollapseButton';
 export type { NavFooterProps } from './Footer';
@@ -179,6 +181,7 @@ class Nav extends BaseComponent<NavProps, NavState> {
     });
 
     itemsChanged: boolean;
+    rootRef = React.createRef<HTMLDivElement>();
     foundation: NavigationFoundation;
     constructor(props: NavProps) {
         super(props);
@@ -427,7 +430,7 @@ class Nav extends BaseComponent<NavProps, NavState> {
                             getPopupContainer
                         } as any}
                     >
-                        <div className={finalCls} style={finalStyle} {...this.getDataAttr(rest)}>
+                        <div ref={this.rootRef} className={finalCls} style={finalStyle} {...this.getDataAttr(rest)}>
                             <div className={`${prefixCls}-inner`}>
                                 <div className={headerListOuterCls}>
                                     {headers}
@@ -440,12 +443,75 @@ class Nav extends BaseComponent<NavProps, NavState> {
                                 </div>
                                 {footers}
                             </div>
+                            <AgentComponent getAdapter={this.getAgentAdapter} />
                         </div>
                     </NavContext.Provider>
                 )}
             </LocaleConsumer>
         );
     }
+
+    collectNavItems = () => {
+        const { items, children: rawChildren } = this.props;
+        const collected: Array<{ key: string | number; label: string; group?: string; disabled?: boolean }> = [];
+        const seen = new Set<string>();
+        const pushItem = (key: string | number | undefined, textNode: React.ReactNode, group?: string, disabled?: boolean) => {
+            if (key === undefined || key === null) return;
+            const strKey = String(key);
+            if (seen.has(strKey)) return;
+            seen.add(strKey);
+            collected.push({ key, label: extractAgentText(textNode) || strKey, ...(group ? { group } : {}), ...(disabled ? { disabled: true } : {}) });
+        };
+        const walkDataItems = (list: any[], parentGroup?: string) => {
+            for (const entry of list || []) {
+                if (!entry) continue;
+                if (typeof entry === 'string') pushItem(entry, entry, parentGroup);
+                else if (Array.isArray(entry.items) && entry.items.length) walkDataItems(entry.items, extractAgentText(entry.text) || String(entry.itemKey ?? '') || parentGroup);
+                else pushItem(entry.itemKey, entry.text, parentGroup, entry.disabled);
+            }
+        };
+        const walkJsxChildren = (node: React.ReactNode, parentGroup?: string) => {
+            React.Children.forEach(node, child => {
+                if (!React.isValidElement(child)) return;
+                const elementType = (child.type as any)?.elementType;
+                const p = child.props as Record<string, any>;
+                if (child.type === Item || elementType === 'NavItem') {
+                    pushItem(p.itemKey, p.text ?? p.children, parentGroup, p.disabled);
+                } else if (child.type === SubNav || elementType === 'NavSub') {
+                    const groupLabel = extractAgentText(p.text) || String(p.itemKey ?? '') || parentGroup;
+                    if (Array.isArray(p.items) && p.items.length) walkDataItems(p.items, groupLabel);
+                    if (p.children) walkJsxChildren(p.children, groupLabel);
+                } else if (p?.children) {
+                    walkJsxChildren(p.children, parentGroup);
+                }
+            });
+        };
+        if (Array.isArray(items) && items.length) walkDataItems(items);
+        const children = Children.toArray(rawChildren);
+        if (children.length) walkJsxChildren(children);
+        return collected;
+    };
+
+    getAgentAdapter = () => ({
+        type: 'nav',
+        getElement: () => this.rootRef.current,
+        getMeta: () => ({ label: (this.props as any)['aria-label'] }),
+        getState: () => this.foundation.getSemanticState(),
+        getItems: this.collectNavItems,
+        actions: {
+            select: act(
+                'Navigate to or select a navigation item by its key or label',
+                input => this.foundation.selectItemByTarget(this.collectNavItems(), input.item, key => {
+                    const keyStr = String(key);
+                    const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(keyStr) : keyStr.replace(/"/g, '\\"');
+                    const domItem = this.rootRef.current?.querySelector<HTMLElement>(`[data-semi-nav-key="${escaped}"]`);
+                    domItem?.click();
+                    return Boolean(domItem);
+                }, createSyntheticAgentEvent(this.rootRef.current)),
+                { type: 'object', properties: { item: { type: ['string', 'number'] } }, required: ['item'] }
+            ),
+        },
+    });
 }
 
 export default Nav;

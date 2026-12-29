@@ -10,6 +10,8 @@ import { cssClasses } from '@douyinfe/semi-foundation/pincode/constants';
 import BaseComponent from '../_base/baseComponent';
 import { getDefaultPropsFromGlobalConfig } from '../_utils';
 import Input, { InputProps } from '../input';
+import { AgentComponent } from '@ui-connect/core';
+import { act, buildAgentMeta } from '../_utils/agent';
 import "@douyinfe/semi-foundation/pincode/pincode.scss";
 
 export interface PinCodeProps extends PinCodeBaseProps, Pick<InputProps,
@@ -49,6 +51,7 @@ class PinCode extends BaseComponent<PinCodeProps, PinCodeState> {
     })
 
     inputDOMList: HTMLInputElement[] = []
+    wrapperRef = React.createRef<HTMLDivElement>();
     foundation: PinCodeFoundation
 
     constructor(props: PinCodeProps) {
@@ -110,6 +113,7 @@ class PinCode extends BaseComponent<PinCodeProps, PinCodeState> {
 
     renderSingleInput = (index: number) => {
         return <Input
+            data-agent-ignore="true"
             ref={dom => this.inputDOMList[index] = dom}
             key={`input-${index}`}
             autoFocus={this.props.autoFocus && index === 0}
@@ -152,12 +156,22 @@ class PinCode extends BaseComponent<PinCodeProps, PinCodeState> {
         for (let i = 0; i < this.props.count; i++) {
             inputElements.push(this.renderSingleInput(i));
         }
-        return <div className={cls(`${cssClasses.PREFIX}-wrapper`, this.props.className)} style={this.props.style} onBlur={this.handleBlur}>
+        return <div ref={this.wrapperRef} className={cls(`${cssClasses.PREFIX}-wrapper`, this.props.className)} style={this.props.style} onBlur={this.handleBlur}>
             {inputElements}
+            <AgentComponent getAdapter={this.getAgentAdapter} />
         </div>;
     }
 
-
+    getAgentAdapter = () => ({
+        type: 'pin-code',
+        getElement: () => this.wrapperRef.current,
+        getMeta: () => buildAgentMeta(this.props, { secret: true, disabled: this.props.disabled }),
+        getState: () => this.foundation.getSemanticState(),
+        actions: {
+            setValue: act('Fill pin code digits/characters', input => this.foundation.setCode(input.value), { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] }),
+            clear: act('Clear pin code', () => this.foundation.clearCode()),
+        },
+    });
 }
 
 export default PinCode;

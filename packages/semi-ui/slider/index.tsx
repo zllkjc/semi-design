@@ -6,6 +6,8 @@ import { cssClasses } from '@douyinfe/semi-foundation/slider/constants';
 import BaseComponent from '../_base/baseComponent';
 import SliderFoundation, { SliderAdapter, SliderProps as BasicSliceProps, SliderState, tipFormatterBasicType } from '@douyinfe/semi-foundation/slider/foundation';
 import Tooltip from '../tooltip/index';
+import { AgentComponent } from '@ui-connect/core';
+import { act, buildAgentMeta } from '../_utils/agent';
 import ConfigContext, { ContextValue } from '../configProvider/context';
 import '@douyinfe/semi-foundation/slider/slider.scss';
 import { isEqual, noop } from 'lodash';
@@ -138,6 +140,9 @@ export default class Slider extends BaseComponent<SliderProps, SliderState> {
     get adapter(): SliderAdapter {
         return {
             ...super.adapter,
+            notifyAfterChange: (callbackValue: number | number[]) => {
+                this.props.onAfterChange?.(callbackValue);
+            },
             getSliderLengths: () => {
                 if (this.sliderEl && this.sliderEl.current) {
                     const rect = this.sliderEl.current.getBoundingClientRect();
@@ -688,6 +693,7 @@ export default class Slider extends BaseComponent<SliderProps, SliderState> {
                     <span className={`${prefixCls}-boundary-min`}>{min}</span>
                     <span className={`${prefixCls}-boundary-max`}>{max}</span>
                 </div>
+                <AgentComponent getAdapter={this.getAgentAdapter} />
             </div>
         );
         if (!vertical) {
@@ -695,6 +701,23 @@ export default class Slider extends BaseComponent<SliderProps, SliderState> {
         }
         return slider;
     }
+
+    getAgentAdapter = () => {
+        const range = Boolean(this.props.range);
+        return {
+            type: 'slider',
+            getElement: () => this.sliderEl.current,
+            getMeta: () => buildAgentMeta(this.props, { disabled: this.props.disabled }),
+            getState: () => this.foundation.getSemanticState(),
+            actions: {
+                setValue: act(
+                    range ? 'Set slider range [start, end] within min and max' : 'Set slider numeric value within min and max',
+                    input => this.foundation.setValue(input.value),
+                    { type: 'object', properties: { value: range ? { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 } : { type: 'number' } }, required: ['value'] }
+                ),
+            },
+        };
+    };
 
     private _addEventListener<T extends keyof (HTMLElementEventMap & WindowEventMap)>(target: HTMLElement | Window, eventName: T, callback: EventListenerOrEventListenerObject, ...rests: any) {
         if (target.addEventListener) {

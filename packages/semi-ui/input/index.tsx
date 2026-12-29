@@ -8,6 +8,8 @@ import BaseComponent from '../_base/baseComponent';
 import '@douyinfe/semi-foundation/input/input.scss';
 import { isString, noop, isFunction, isUndefined } from 'lodash';
 import { IconClear, IconEyeOpened, IconEyeClosedSolid } from '@douyinfe/semi-icons';
+import { AgentComponent } from '@ui-connect/core';
+import { act, buildAgentMeta, isAgentSecretProp, splitAgentDataProps } from '../_utils/agent';
 
 const prefixCls = cssClasses.PREFIX;
 
@@ -163,6 +165,7 @@ class Input extends BaseComponent<InputProps, InputState> {
     });
 
     inputRef!: React.RefObject<HTMLInputElement>;
+    wrapperRef!: React.RefObject<HTMLDivElement>;
     prefixRef!: React.RefObject<React.ReactNode>;
     suffixRef!: React.RefObject<React.ReactNode>;
     foundation!: InputFoundation;
@@ -181,6 +184,7 @@ class Input extends BaseComponent<InputProps, InputState> {
             minLength: props.minLength,
         };
         this.inputRef = React.createRef();
+        this.wrapperRef = React.createRef();
         this.prefixRef = React.createRef();
         this.suffixRef = React.createRef();
         this.foundation = new InputFoundation(this.adapter);
@@ -506,8 +510,10 @@ class Input extends BaseComponent<InputProps, InputState> {
             [`${prefixCls}-sibling-modebtn`]: mode === 'password',
         });
         const inputValue = value === null || value === undefined ? '' : value;
+        const { cleanRest: inputRest, secretAttr, wrapperAgentAttrs } = splitAgentDataProps(rest as Record<string, unknown>);
         const inputProps: React.InputHTMLAttributes<HTMLInputElement> = {
-            ...rest,
+            ...(inputRest as React.InputHTMLAttributes<HTMLInputElement>),
+            ...secretAttr,
             style: inputStyle,
             className: inputCls,
             disabled,
@@ -547,8 +553,10 @@ class Input extends BaseComponent<InputProps, InputState> {
         return (
             // eslint-disable-next-line jsx-a11y/click-events-have-key-events,jsx-a11y/no-static-element-interactions
             <div
+                ref={this.wrapperRef}
                 className={wrapperCls}
                 style={wrapperStyle}
+                {...wrapperAgentAttrs}
                 onMouseEnter={e => this.handleMouseOver(e)}
                 onMouseLeave={e => this.handleMouseLeave(e)}
                 onClick={e => this.handleClick(e)}
@@ -560,9 +568,21 @@ class Input extends BaseComponent<InputProps, InputState> {
                 {this.renderSuffix(suffixAllowClear)}
                 {this.renderModeBtn()}
                 {this.renderAppend()}
+                <AgentComponent enabled={type !== 'hidden'} getAdapter={this.getAgentAdapter} />
             </div>
         );
     }
+
+    getAgentAdapter = () => ({
+        type: 'input',
+        getElement: () => this.wrapperRef.current || this.inputRef.current,
+        getMeta: () => buildAgentMeta(this.props, { insetLabel: this.props.insetLabel, disabled: this.foundation.isLocked(), secret: this.props.mode === 'password' || this.props.type === 'password' || isAgentSecretProp((this.props as Record<string, unknown>)['data-agent-secret']) }),
+        getState: () => this.foundation.getSemanticState(),
+        actions: {
+            setValue: act('Set the text value of this input', input => this.foundation.setTextValue(input.value), { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] }),
+            clear: act('Clear the input value', () => this.foundation.clearTextValue()),
+        },
+    });
 }
 
 const ForwardInput = React.forwardRef<HTMLInputElement, Omit<InputProps, 'forwardRef'>>((props, ref) => <Input {...props} forwardRef={ref} />);
